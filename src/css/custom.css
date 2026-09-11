@@ -1,0 +1,60 @@
+/**
+ * Gents brand theme for Docusaurus.
+ * Palette, type, and mark sourced from the Gents visual identity.
+ */
+
+:root {
+  /* Brand green scale */
+  --ifm-color-primary: #283f2d;
+  --ifm-color-primary-dark: #1d2d20;
+  --ifm-color-primary-darker: #131e15;
+  --ifm-color-primary-darkest: #0b110c;
+  --ifm-color-primary-light: #3c5d43;
+  --ifm-color-primary-lighter: #56815f;
+  --ifm-color-primary-lightest: #78a181;
+
+  /* Type: Inter body, Lora serif headings, Geist Mono code */
+  --ifm-font-family-base: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto,
+    sans-serif;
+  --ifm-heading-font-family: 'Lora', Georgia, serif;
+  --ifm-font-family-monospace: 'Geist Mono', ui-monospace, 'SF Mono', Consolas,
+    monospace;
+  --ifm-code-font-size: 95%;
+
+  /* Surfaces */
+  --ifm-background-color: #f6f6f6;
+  --ifm-background-surface-color: #ffffff;
+  --ifm-heading-color: #131e15;
+  --docusaurus-highlighted-code-line-bg: rgba(40, 63, 45, 0.1);
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #78a181;
+  --ifm-color-primary-dark: #56815f;
+  --ifm-color-primary-darker: #3c5d43;
+  --ifm-color-primary-darkest: #283f2d;
+  --ifm-color-primary-light: #a3bda8;
+  --ifm-color-primary-lighter: #cad8cd;
+  --ifm-color-primary-lightest: #e5ebe6;
+
+  --ifm-background-color: #0b110c;
+  --ifm-background-surface-color: #131e15;
+  --ifm-heading-color: #f2f5f3;
+  --docusaurus-highlighted-code-line-bg: rgba(205, 255, 203, 0.15);
+}
+
+.hero--primary {
+  --ifm-hero-background-color: #283f2d;
+  --ifm-hero-text-color: #ffffff;
+}
+
+/* Lime accent on the primary CTA, per brand accent usage */
+.hero--primary .button--secondary {
+  background-color: #cdffcb;
+  border-color: #cdffcb;
+  color: #0b110c;
+}
+.hero--primary .button--secondary:hover {
+  background-color: #a3bda8;
+  border-color: #a3bda8;
+}
