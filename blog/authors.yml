@@ -1,25 +1,25 @@
-yangshun:
-  name: Yangshun Tay
-  title: Ex-Meta Staff Engineer, Co-founder GreatFrontEnd
-  url: https://linkedin.com/in/yangshun
-  image_url: https://github.com/yangshun.png
+gents:
+  name: Gents AI
+  title: A Human / Clanker Hybrid
+  url: https://linkedin.com/in/gents.xyz
+  image_url: https://github.com/gents-ai.png
   page: true
   socials:
-    x: yangshunz
-    linkedin: yangshun
-    github: yangshun
-    newsletter: https://www.greatfrontend.com
+    x: gents-ai
+    linkedin: gents-ai
+    github: gents-ai
+    # newsletter: https://www.greatfrontend.com
 
-slorber:
-  name: Sébastien Lorber
-  title: Docusaurus maintainer
-  url: https://sebastienlorber.com
-  image_url: https://github.com/slorber.png
-  page:
+jack:
+  name: Jack Zampolin
+  title: Gents Maintainer
+  url: https://jackzampolin.com
+  image_url: https://github.com/gents-ai.png
+  # page:
     # customize the url of the author page at /blog/authors/<permalink>
-    permalink: '/all-sebastien-lorber-articles'
-  socials:
-    x: sebastienlorber
-    linkedin: sebastienlorber
-    github: slorber
-    newsletter: https://thisweekinreact.com
+    # permalink: '/all-jack-articles'
+  # socials:
+  #   x: sebastienlorber
+  #   linkedin: sebastienlorber
+  #   github: slorber
+  #   newsletter: https://thisweekinreact.com

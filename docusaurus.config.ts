@@ -30,7 +30,7 @@ const config: Config = {
 
   // GitHub pages deployment config.
   // If you aren't using GitHub pages, you don't need these.
-  organizationName: 'gents', // Usually your GitHub org/user name.
+  organizationName: 'gents-ai', // Usually your GitHub org/user name.
   projectName: 'docs.gents.xyz', // Usually your repo name.
 
   onBrokenLinks: 'throw',
@@ -63,7 +63,7 @@ const config: Config = {
           // Please change this to your repo.
           // Remove this to remove the "edit this page" links.
           editUrl:
-            'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
+            'https://github.com/gents-ai/docs.gents.xyz/tree/main/',
           // Useful options to enforce blogging best practices
           onInlineTags: 'warn',
           onInlineAuthors: 'warn',
@@ -95,6 +95,7 @@ const config: Config = {
           position: 'left',
           label: 'Get Started',
         },
+        {to: '/marketplace', label: 'Marketplace', position: 'left'},
         {to: '/blog', label: 'Blog', position: 'left'},
         {
           href: 'https://github.com/gents-ai/gents',
