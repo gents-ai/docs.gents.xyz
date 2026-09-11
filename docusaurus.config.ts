@@ -6,7 +6,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'Gents',
-  tagline: 'A considered foundation for digital products — quiet, precise, and unhurried.',
+  tagline: 'verifiable, p2p agents.',
   favicon: 'img/favicon.svg',
 
   // Brand webfonts: Inter (body), Lora (headings), Geist Mono (code)
@@ -51,8 +51,8 @@ const config: Config = {
           sidebarPath: './sidebars.ts',
           // Please change this to your repo.
           // Remove this to remove the "edit this page" links.
-          editUrl:
-            'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
+          // editUrl:
+          //   'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
         },
         blog: {
           showReadingTime: true,
@@ -93,11 +93,11 @@ const config: Config = {
           type: 'docSidebar',
           sidebarId: 'tutorialSidebar',
           position: 'left',
-          label: 'Tutorial',
+          label: 'Get Started',
         },
         {to: '/blog', label: 'Blog', position: 'left'},
         {
-          href: 'https://github.com/gents',
+          href: 'https://github.com/gents-ai/gents',
           label: 'GitHub',
           position: 'right',
         },
@@ -124,12 +124,12 @@ const config: Config = {
             },
             {
               label: 'GitHub',
-              href: 'https://github.com/gents',
+              href: 'https://github.com/gents-ai/gents',
             },
           ],
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Gents. Built with Docusaurus.`,
+      copyright: `Copyright © ${new Date().getFullYear()} Gents.`,
     },
     prism: {
       theme: prismThemes.github,

@@ -33,8 +33,8 @@ export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
   return (
     <Layout
-      title={`Hello from ${siteConfig.title}`}
-      description="Description will go into a meta tag in <head />">
+      title={`${siteConfig.title}: The Better way to Agent`}
+      description="Gents is a agent harness designed for sharing context, runs and outcomes. It is fully Verifiable, Auditable, and most importantly secure at the data layer.">
       <HomepageHeader />
       <main>
         <HomepageFeatures />
