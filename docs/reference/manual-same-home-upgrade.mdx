@@ -196,16 +196,21 @@ spctl -a -vv /Applications/Gents.app 2>&1
 ls -la "$GENTS_HOME"
 ```
 
-Verify the plist matches before managing the service (the verbs below are
-targeted, so this check closes the loop):
+Verify the plist **after** the bundle replacement (step 5) and before
+startup: the same absolute path must now carry the new bundle's executable
+with this home:
 
 ```sh
 PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
 plutil -extract ProgramArguments json -o - "$PLIST"
-# Expect exactly: [ "$GENTS_SERVICE_BIN", "server", "--home", "$GENTS_HOME" ].
-# If the plist's --home is NOT "$GENTS_HOME", the label ai.gents.runtime on
-# this machine serves a different node: STOP and re-derive (or the service
-# was installed with a different --executable; do not manage it from here).
+# Expect exactly: [ "$GENTS_SERVICE_BIN", "server", "--home", "$GENTS_HOME" ],
+# where "$GENTS_SERVICE_BIN" is the same absolute path recorded at step 1.
+# The path must be identical to before the upgrade; only the bytes behind
+# it may differ. If the plist's executable path differs from
+# "$GENTS_SERVICE_BIN", or the --home is NOT "$GENTS_HOME", the label
+# ai.gents.runtime on this machine points elsewhere (different node, or a
+# migrated layout this runbook does not cover): STOP and ask the engineer
+# for a separate migration plan. Do NOT run 'gents service install' here.
 ```
 
 Record the node identity and one session identifier so gate G10 can compare
@@ -220,6 +225,26 @@ upgrade.
 
 Order matters, and it is the opposite of a parent/child process model: the
 server is a launchd agent, so stop the service first, then quit the app.
+
+**Same-executable invariant.** This runbook covers only the
+same-absolute-path scenario: the bundle being replaced lives at
+`/Applications/Gents.app` **before and after**, so the service's
+`ProgramArguments` executable path is the same string before and after —
+only the bytes behind that path change. The operator records
+`GENTS_SERVICE_BIN="/Applications/Gents.app/Contents/MacOS/gents"` at step 1
+and it must be identical after the install. **If your release replaces the
+bundle at a different absolute path, or changes the executable's path inside
+the bundle, this runbook does not cover it: STOP and ask the engineer for a
+separate migration plan. Do not run `gents service install` here** —
+re-installing would rewrite the plist as a mutation of the live service
+definition, which is exactly what this procedure avoids; the service
+definition must survive the upgrade untouched.
+
+**What `--executable` does.** Passing `--executable` to a `service` verb
+selects which already-installed definition to target; it does **not**
+rewrite the plist. Only `service install` writes
+`~/Library/LaunchAgents/ai.gents.runtime.plist`, and this runbook never runs
+it.
 
 **Targeting rule for every `gents service` verb.** The service verbs take
 `--home` (and optionally `--executable`) —
@@ -413,6 +438,19 @@ codesign -dv /Applications/Gents.app 2>&1 | grep -E 'Authority|TeamIdentifier'
 spctl -a -vv /Applications/Gents.app
 ```
 
+Then **re-read the service plist** (the bundle behind the same absolute path
+has changed; the definition must still point at that path and this home):
+
+```sh
+plutil -extract ProgramArguments json -o - "$PLIST"
+# Expect exactly the same value recorded at step 1:
+# [ "$GENTS_SERVICE_BIN", "server", "--home", "$GENTS_HOME" ] — same
+# absolute executable path, same home. If it differs: STOP and ask the
+# engineer for a separate migration plan. Do NOT run 'gents service
+# install' here; do not manage this service until the mismatch is
+# resolved by the engineer.
+```
+
 **STOP gate G4**: a failed verify is a STOP, always. A missing or
 non-Developer-ID authority line is a STOP, always. `spctl` rejection
 (`Unnotarized Developer ID`) is a STOP unless the operator's recorded
@@ -517,8 +555,8 @@ QAPP="/Applications/Gents.post-upgrade-broken.app"
 test -d /Applications/Gents.app || { echo "candidate bundle not present at expected path"; exit 1; }
 test ! -L /Applications/Gents.app || { echo "candidate bundle path is a symlink — resolve manually"; exit 1; }
 test ! -e "$QAPP" || { echo "quarantine name exists — choose another"; exit 1; }
-mv /Applications/Gents.app "$QAPP" || { echo "quarantine mv FAILED — resolve manually before continuing"; exit 1; }
-test ! -e /Applications/Gents.app || { echo "candidate bundle still present after mv — resolve manually"; exit 1; }
+mv /Applications/Gents.app "$QAPP" || { echo "quarantine mv FAILED — state is now UNKNOWN (partial move possible): STOP, inspect both /Applications/Gents.app and $QAPP by hand, do not retry"; exit 1; }
+test ! -e /Applications/Gents.app || { echo "candidate bundle still present after mv — state UNKNOWN: STOP and inspect both paths"; exit 1; }
 
 # 3. Restore the retained old bundle
 cp -Rp "$OLD_APP" /Applications/Gents.app
@@ -534,10 +572,10 @@ QHOME="$GENTS_HOME.post-upgrade-broken"
 test -d "$GENTS_HOME" || { echo "live home not a directory at expected path"; exit 1; }
 test ! -L "$GENTS_HOME" || { echo "live home path is a symlink — resolve manually"; exit 1; }
 test ! -e "$QHOME" || { echo "quarantine name exists — choose another"; exit 1; }
-mv "$GENTS_HOME" "$QHOME" || { echo "quarantine mv FAILED — the live home is untouched; resolve manually"; exit 1; }
-test ! -e "$GENTS_HOME" || { echo "live home path still exists after mv — resolve manually"; exit 1; }
-test ! -L "$GENTS_HOME" || { echo "live home path is a symlink after mv — resolve manually"; exit 1; }
-ditto "$BACKUP" "$GENTS_HOME" || { echo "restore FAILED — snapshot intact at $BACKUP, live name absent; resolve manually"; exit 1; }
+mv "$GENTS_HOME" "$QHOME" || { echo "quarantine mv FAILED — state is now UNKNOWN (partial move possible): STOP, inspect both $GENTS_HOME and $QHOME by hand, do not retry, preserve the snapshot at $BACKUP"; exit 1; }
+test ! -e "$GENTS_HOME" || { echo "live home path still exists after mv — state UNKNOWN: STOP and inspect both paths; do not restore over an unknown state"; exit 1; }
+test ! -L "$GENTS_HOME" || { echo "live home path is a symlink after mv — state UNKNOWN: STOP and inspect; do not restore over an unknown state"; exit 1; }
+ditto "$BACKUP" "$GENTS_HOME" || { echo "restore FAILED — state UNKNOWN (partial restore possible): STOP and inspect $GENTS_HOME by hand; the snapshot at $BACKUP must be preserved untouched; do not retry"; exit 1; }
 diff -r "$BACKUP" "$GENTS_HOME" && echo "RESTORED CONTENT IDENTICAL"
 ls -ld "$GENTS_HOME" "$GENTS_HOME/data"   # metadata spot-check, as in step 4
 
