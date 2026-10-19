@@ -200,17 +200,33 @@ Verify the plist **after** the bundle replacement (step 5) and before
 startup: the same absolute path must now carry the new bundle's executable
 with this home:
 
+Compare **semantically**, never by matching the JSON text: `plutil` prints
+JSON and escapes characters such as `/` as `\/`, so a hand-built textual
+comparison against expected values fails on ordinary paths. Parse the array
+and compare each element with `python3` (trusted static code, heredoc, no
+network):
+
 ```sh
 PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
-plutil -extract ProgramArguments json -o - "$PLIST"
-# Expect exactly: [ "$GENTS_SERVICE_BIN", "server", "--home", "$GENTS_HOME" ],
-# where "$GENTS_SERVICE_BIN" is the same absolute path recorded at step 1.
-# The path must be identical to before the upgrade; only the bytes behind
-# it may differ. If the plist's executable path differs from
-# "$GENTS_SERVICE_BIN", or the --home is NOT "$GENTS_HOME", the label
-# ai.gents.runtime on this machine points elsewhere (different node, or a
-# migrated layout this runbook does not cover): STOP and ask the engineer
-# for a separate migration plan. Do NOT run 'gents service install' here.
+plutil -extract ProgramArguments json -o - "$PLIST" | python3 -c '
+import json, sys
+argv = json.load(sys.stdin)
+expected = [sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]]
+if len(argv) != 4:
+    print(f"FAIL: ProgramArguments has {len(argv)} elements, expected 4: {argv!r}")
+    sys.exit(1)
+for i, (got, want) in enumerate(zip(argv, expected)):
+    if got != want:
+        print(f"FAIL: ProgramArguments[{i}] = {got!r}, expected {want!r}")
+        sys.exit(1)
+print("PLIST PROGRAMARGUMENTS MATCH")
+' "$GENTS_SERVICE_BIN" server --home "$GENTS_HOME" || {
+    echo "plist ProgramArguments mismatch — STOP and ask the engineer for a
+separate migration plan. Do NOT run 'gents service install' here."
+    exit 1
+}
+# Record this verified argv now (step 5 re-reads the same plist after the
+# bundle replacement and must reach the identical semantic result).
 ```
 
 Record the node identity and one session identifier so gate G10 can compare
@@ -364,8 +380,8 @@ Keep the currently-installed bundle before it is replaced:
 ```sh
 test -n "$OLD_APP" || { echo "set OLD_APP first"; exit 1; }
 test ! -e "$OLD_APP" || { echo "OLD_APP destination already exists — choose a fresh one"; exit 1; }
-cp -Rp /Applications/Gents.app "$OLD_APP"
-codesign --verify --deep --strict "$OLD_APP"
+cp -Rp /Applications/Gents.app "$OLD_APP" || { echo "retention copy FAILED — state UNKNOWN (partial copy possible): STOP and inspect $OLD_APP by hand, do not retry; the installed bundle is untouched"; exit 1; }
+codesign --verify --deep --strict "$OLD_APP" || { echo "retained copy signature invalid — STOP, keep the copy for evidence, do not retry"; exit 1; }
 ```
 
 The retained copy must still verify. Also record the old release's DMG
@@ -439,16 +455,29 @@ spctl -a -vv /Applications/Gents.app
 ```
 
 Then **re-read the service plist** (the bundle behind the same absolute path
-has changed; the definition must still point at that path and this home):
+has changed; the definition must still point at that path and this home) and
+compare **semantically** — same parser as step 1, and the result must equal
+the argv verified there element-for-element:
 
 ```sh
-plutil -extract ProgramArguments json -o - "$PLIST"
-# Expect exactly the same value recorded at step 1:
-# [ "$GENTS_SERVICE_BIN", "server", "--home", "$GENTS_HOME" ] — same
-# absolute executable path, same home. If it differs: STOP and ask the
-# engineer for a separate migration plan. Do NOT run 'gents service
-# install' here; do not manage this service until the mismatch is
-# resolved by the engineer.
+plutil -extract ProgramArguments json -o - "$PLIST" | python3 -c '
+import json, sys
+argv = json.load(sys.stdin)
+expected = [sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]]
+if len(argv) != 4:
+    print(f"FAIL: ProgramArguments has {len(argv)} elements, expected 4: {argv!r}")
+    sys.exit(1)
+for i, (got, want) in enumerate(zip(argv, expected)):
+    if got != want:
+        print(f"FAIL: ProgramArguments[{i}] = {got!r}, expected {want!r}")
+        sys.exit(1)
+print("PLIST PROGRAMARGUMENTS MATCH")
+' "$GENTS_SERVICE_BIN" server --home "$GENTS_HOME" || {
+    echo "plist changed across the upgrade — STOP and ask the engineer for a
+separate migration plan. Do NOT run 'gents service install' here; do not
+manage this service until the mismatch is resolved by the engineer."
+    exit 1
+}
 ```
 
 **STOP gate G4**: a failed verify is a STOP, always. A missing or
@@ -559,9 +588,9 @@ mv /Applications/Gents.app "$QAPP" || { echo "quarantine mv FAILED — state is 
 test ! -e /Applications/Gents.app || { echo "candidate bundle still present after mv — state UNKNOWN: STOP and inspect both paths"; exit 1; }
 
 # 3. Restore the retained old bundle
-cp -Rp "$OLD_APP" /Applications/Gents.app
-codesign --verify --deep --strict /Applications/Gents.app
-codesign -dv /Applications/Gents.app 2>&1 | grep -E 'Authority|TeamIdentifier'
+cp -Rp "$OLD_APP" /Applications/Gents.app || { echo "old-bundle restore FAILED — state UNKNOWN (partial copy possible): STOP and inspect /Applications/Gents.app by hand, do not retry; $OLD_APP is untouched"; exit 1; }
+codesign --verify --deep --strict /Applications/Gents.app || { echo "restored bundle signature invalid — STOP, do not retry, record evidence"; exit 1; }
+codesign -dv /Applications/Gents.app 2>&1 | grep -E 'Authority|TeamIdentifier'   # identity: must be Developer ID + expected release team (G4)
 
 # 4. Quarantine the post-upgrade home, then restore the snapshot.
 #    Order matters: the pre-checks run while the live home still exists
