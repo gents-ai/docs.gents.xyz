@@ -196,17 +196,16 @@ spctl -a -vv /Applications/Gents.app 2>&1
 ls -la "$GENTS_HOME"
 ```
 
-Derive and verify the exact service definition for **this** home (do not
-guess the label or executable — read them):
+Verify the plist matches before managing the service (the verbs below are
+targeted, so this check closes the loop):
 
 ```sh
-# The plist installed by 'gents service install':
 PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
 plutil -extract ProgramArguments json -o - "$PLIST"
-# Expect exactly: [ "<executable>", "server", "--home", "<this home>" ].
-# Record the executable path and the --home value verbatim; the --home
-# value MUST equal "$GENTS_HOME". If it names a different home, this is a
-# different node's service: STOP and re-derive before touching anything.
+# Expect exactly: [ "$GENTS_SERVICE_BIN", "server", "--home", "$GENTS_HOME" ].
+# If the plist's --home is NOT "$GENTS_HOME", the label ai.gents.runtime on
+# this machine serves a different node: STOP and re-derive (or the service
+# was installed with a different --executable; do not manage it from here).
 ```
 
 Record the node identity and one session identifier so gate G10 can compare
@@ -222,36 +221,79 @@ upgrade.
 Order matters, and it is the opposite of a parent/child process model: the
 server is a launchd agent, so stop the service first, then quit the app.
 
+**Targeting rule for every `gents service` verb.** The service verbs take
+`--home` (and optionally `--executable`) —
+`crates/gents-cli/src/cli/args.rs`, `ServiceTargetArgs { home, executable }`
+— and default `--home` to `~/.gents` (`home_state.rs::resolve_home_dir`) and
+`--executable` to `current_exe()` (`lib.rs::service_command`). If your
+`GENTS_HOME` is anything other than `~/.gents`, an untargeted verb would
+manage a **different node's service**. Therefore every service verb in this
+runbook is spelled:
+
+```sh
+"$GENTS_SERVICE_BIN" service status  --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN"
+"$GENTS_SERVICE_BIN" service start   --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN"
+"$GENTS_SERVICE_BIN" service stop    --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN"
+```
+
+(`--executable` pins the same binary the plist runs, so a PATH-detected
+`gents` of a different version cannot silently retarget the definition.)
+
+**Process identification rule (never a bare path grep).** A naive
+`ps aux | grep -E '[g]ents server'` matches unrelated processes and cannot
+attribute a process to a home. Instead, list **every** candidate with
+full-width output and let the operator identify the exact
+`<executable> server --home <home>` line:
+
+```sh
+/bin/ps -ww -Ao user=,pid=,command= | grep ' server --home ' | grep -F -- "--home $GENTS_HOME"
+```
+
+- Exactly one line, whose executable matches `"$GENTS_SERVICE_BIN"` and whose
+  `--home` value is exactly `"$GENTS_HOME"`: that is your server; record its
+  user and PID.
+- Zero lines and the command's output/exits are clean: no server for this
+  home.
+- Ambiguous, partial, or truncated output: **STOP (G6/G9)** — an
+  unattributable process set is a failed gate, never "probably fine".
+
 ```sh
 # Observe (read-only) before changing anything
-"$GENTS_SERVICE_BIN" service status 2>&1
+"$GENTS_SERVICE_BIN" service status  --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN" 2>&1
 launchctl print "gui/$(id -u)/$SERVICE_LABEL" 2>&1 | head -20
-/bin/ps aux | grep -E '[g]ents server' || echo "no gents server process"
+/bin/ps -ww -Ao user=,pid=,command= | grep ' server --home ' | grep -F -- "--home $GENTS_HOME"
 ```
 
 Record the server PID if one is running. Then stop in this order:
 
 ```sh
-"$GENTS_SERVICE_BIN" service stop   # unloads the LaunchAgent; launchd stops the server
+"$GENTS_SERVICE_BIN" service stop   --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN"   # unloads the LaunchAgent; launchd stops the server
 launchctl print "gui/$(id -u)/$SERVICE_LABEL" 2>&1 | head -5
-/bin/ps aux | grep -E '[g]ents server' || echo "no gents server process"
+/bin/ps -ww -Ao user=,pid=,command= | grep ' server --home ' | grep -F -- "--home $GENTS_HOME"
 ```
 
 Now quit the desktop app from its own menu, then assemble the
 **operator-corroborated stopped process set** (this is the G6 evidence):
 
 ```sh
-"$GENTS_SERVICE_BIN" service status 2>&1        # expect: not running
-launchctl print "gui/$(id -u)/$SERVICE_LABEL" 2>&1   # expect: job not loaded / not found
-/bin/ps aux | grep -E '[g]ents server'          # expect: no output
-stat -f '%Su' "$GENTS_HOME"; id -un             # attestation inputs
+"$GENTS_SERVICE_BIN" service status --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN" 2>&1   # expect: not running
+launchctl print "gui/$(id -u)/$SERVICE_LABEL" 2>&1                                                  # expect: job not loaded / not found
+/bin/ps -ww -Ao user=,pid=,command= | grep ' server --home ' | grep -F -- "--home $GENTS_HOME"      # expect: no output
+stat -f '%Su' "$GENTS_HOME"; id -un                                                                 # attestation inputs
 ```
 
 All three process observations must be empty/not-running, **and** the
-attestation must show you could actually see the relevant processes (same
-user as the home owner, or `sudo`-elevated listings). If any observation is
-inconclusive or the visibility is unproven, **STOP (G6)** — see the G6/G9
-evidence rules above.
+attestation must show you could actually see the relevant processes: the
+processes you are gating on must be owned by the same user as `"$GENTS_HOME"`
+**and** that user must be **you** (the checker — `id -un` must equal the home
+owner). Do **not** run this procedure as root or with `sudo`-elevated server
+management: the service is a per-user LaunchAgent whose definition, stderr
+log and background-item approval live in the operator's own session
+(`~/Library/LaunchAgents/`, Background Task Management approval) — managing
+another user's service from root would target the wrong domain and defeat
+the attestation. If the home's owner is a different user and you cannot
+elevated-list their processes, your visibility is incomplete: **STOP (G6/G9)**
+— an unverifiable process set is a failed gate, not a passing one.
 
 Only as a **corroborating hint** (never as the gate decision), record the
 lock-holder view with stderr visible:
@@ -368,17 +410,18 @@ and let it start the managed service), then verify:
 # condition G9 exists to catch, created by the recovery step itself.
 # Pick one owner for this procedure (the launchd service below), run
 # it, verify it, and fail-stop on any error.
-"$GENTS_SERVICE_BIN" service start || { echo "service start FAILED — fix the cause, do not open the desktop app as a fallback"; exit 1; }
+"$GENTS_SERVICE_BIN" service start --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN" || { echo "service start FAILED — fix the cause, do not open the desktop app as a fallback"; exit 1; }
 sleep 5
-"$GENTS_SERVICE_BIN" service status 2>&1
+"$GENTS_SERVICE_BIN" service status --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN" 2>&1
 launchctl print "gui/$(id -u)/$SERVICE_LABEL" 2>&1 | head -10
-/bin/ps aux | grep -E '[g]ents server'
+/bin/ps -ww -Ao user=,pid=,command= | grep ' server --home ' | grep -F -- "--home $GENTS_HOME"
 lsof "$GENTS_HOME/data.lock"; echo "lsof exit: $?"
 ```
 
 **STOP gate G9**: the process listing must show **exactly one** `gents
-server` process, **owned by the user that owns `"$GENTS_HOME"`** (cross-check
-the `ps` user column against the attestation from step 2). The `lsof` output
+server` line for `--home "$GENTS_HOME"`, **owned by the user that owns
+`"$GENTS_HOME"`** (cross-check the `ps` user column against the attestation
+from step 2). The `lsof` output
 is corroboration only — see the G6/G9 evidence rules. Two server processes, a
 server owned by an unexpected user, a server that exited immediately (check
 the service's stderr/log path from the plist), or an inconclusive check →
@@ -435,8 +478,8 @@ taken from a home a process might still hold.
 ```sh
 # 1. Stop the new service and quit the desktop app; re-run the full step-2
 #    corroborated stopped process set and attestation (not just lsof).
-"$GENTS_SERVICE_BIN" service stop
-/bin/ps aux | grep -E '[g]ents server'   # expect: no output
+"$GENTS_SERVICE_BIN" service stop --home "$GENTS_HOME" --executable "$GENTS_SERVICE_BIN"
+/bin/ps -ww -Ao user=,pid=,command= | grep ' server --home ' | grep -F -- "--home $GENTS_HOME"   # expect: no output
 lsof "$GENTS_HOME/data.lock"; echo "lsof exit: $?"   # corroboration only
 
 # 2. Move the candidate bundle aside under a fresh quarantine name (do not delete it yet)
