@@ -202,16 +202,22 @@ with this home:
 
 Compare **semantically**, never by matching the JSON text: `plutil` prints
 JSON and escapes characters such as `/` as `\/`, so a hand-built textual
-comparison against expected values fails on ordinary paths. Parse the array
-and compare each element with `python3` (trusted static code, heredoc, no
-network):
+comparison against expected values fails on ordinary paths. Capture the
+output **verbatim** (checked, to a file you keep in the evidence) and parse
+it with the same trusted static `python3` snippet in step 1 and step 5 — the
+pre-upgrade and post-replacement captures must parse to **identical argv**
+element-for-element:
 
 ```sh
 PLIST="$HOME/Library/LaunchAgents/$SERVICE_LABEL.plist"
-plutil -extract ProgramArguments json -o - "$PLIST" | python3 -c '
+PLIST_BEFORE="$(mktemp -t gents-plist)"
+plutil -extract ProgramArguments json -o - "$PLIST" > "$PLIST_BEFORE"
+test $? -eq 0 && test -s "$PLIST_BEFORE" || { echo "plist read FAILED"; exit 1; }
+cat "$PLIST_BEFORE"    # verbatim evidence; keep this file for step 5
+python3 -c '
 import json, sys
-argv = json.load(sys.stdin)
-expected = [sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]]
+argv = json.load(open(sys.argv[1]))
+expected = [sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]]
 if len(argv) != 4:
     print(f"FAIL: ProgramArguments has {len(argv)} elements, expected 4: {argv!r}")
     sys.exit(1)
@@ -220,13 +226,14 @@ for i, (got, want) in enumerate(zip(argv, expected)):
         print(f"FAIL: ProgramArguments[{i}] = {got!r}, expected {want!r}")
         sys.exit(1)
 print("PLIST PROGRAMARGUMENTS MATCH")
-' "$GENTS_SERVICE_BIN" server --home "$GENTS_HOME" || {
+' "$PLIST_BEFORE" "$GENTS_SERVICE_BIN" server --home "$GENTS_HOME" || {
     echo "plist ProgramArguments mismatch — STOP and ask the engineer for a
 separate migration plan. Do NOT run 'gents service install' here."
     exit 1
 }
-# Record this verified argv now (step 5 re-reads the same plist after the
-# bundle replacement and must reach the identical semantic result).
+# Keep "$PLIST_BEFORE": step 5 captures the plist again after the bundle
+# replacement and must reach the identical semantic result (same argv
+# element-for-element), with both verbatim captures in the evidence.
 ```
 
 Record the node identity and one session identifier so gate G10 can compare
@@ -380,6 +387,7 @@ Keep the currently-installed bundle before it is replaced:
 ```sh
 test -n "$OLD_APP" || { echo "set OLD_APP first"; exit 1; }
 test ! -e "$OLD_APP" || { echo "OLD_APP destination already exists — choose a fresh one"; exit 1; }
+test ! -L "$OLD_APP" || { echo "OLD_APP destination is a symlink — choose a fresh real path"; exit 1; }
 cp -Rp /Applications/Gents.app "$OLD_APP" || { echo "retention copy FAILED — state UNKNOWN (partial copy possible): STOP and inspect $OLD_APP by hand, do not retry; the installed bundle is untouched"; exit 1; }
 codesign --verify --deep --strict "$OLD_APP" || { echo "retained copy signature invalid — STOP, keep the copy for evidence, do not retry"; exit 1; }
 ```
@@ -398,6 +406,7 @@ a snapshot that never existed consistently:
 ```sh
 test -n "$BACKUP" || { echo "set BACKUP first"; exit 1; }
 test ! -e "$BACKUP" || { echo "BACKUP destination already exists — choose a fresh one"; exit 1; }
+test ! -L "$BACKUP" || { echo "BACKUP destination is a symlink — choose a fresh real path"; exit 1; }
 du -sh "$GENTS_HOME"
 df -h "$GENTS_HOME"    # need free >= 2x the du figure — record both
 mkdir -p "$(dirname "$BACKUP")"
@@ -455,24 +464,25 @@ spctl -a -vv /Applications/Gents.app
 ```
 
 Then **re-read the service plist** (the bundle behind the same absolute path
-has changed; the definition must still point at that path and this home) and
-compare **semantically** — same parser as step 1, and the result must equal
-the argv verified there element-for-element:
+has changed; the definition must still point at that path and this home).
+Capture verbatim again (checked) and parse with the **same** snippet as
+step 1 — the post-replacement capture must parse to **identical argv**
+element-for-element with the pre-upgrade capture you kept:
 
 ```sh
-plutil -extract ProgramArguments json -o - "$PLIST" | python3 -c '
+PLIST_AFTER="$(mktemp -t gents-plist)"
+plutil -extract ProgramArguments json -o - "$PLIST" > "$PLIST_AFTER"
+test $? -eq 0 && test -s "$PLIST_AFTER" || { echo "plist read FAILED"; exit 1; }
+cat "$PLIST_AFTER"    # verbatim evidence; compare against "$PLIST_BEFORE"
+python3 -c '
 import json, sys
-argv = json.load(sys.stdin)
-expected = [sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]]
-if len(argv) != 4:
-    print(f"FAIL: ProgramArguments has {len(argv)} elements, expected 4: {argv!r}")
+a = json.load(open(sys.argv[1]))
+b = json.load(open(sys.argv[2]))
+if a != b:
+    print(f"FAIL: ProgramArguments changed across the upgrade: {a!r} -> {b!r}")
     sys.exit(1)
-for i, (got, want) in enumerate(zip(argv, expected)):
-    if got != want:
-        print(f"FAIL: ProgramArguments[{i}] = {got!r}, expected {want!r}")
-        sys.exit(1)
-print("PLIST PROGRAMARGUMENTS MATCH")
-' "$GENTS_SERVICE_BIN" server --home "$GENTS_HOME" || {
+print("PLIST PROGRAMARGUMENTS UNCHANGED")
+' "$PLIST_BEFORE" "$PLIST_AFTER" || {
     echo "plist changed across the upgrade — STOP and ask the engineer for a
 separate migration plan. Do NOT run 'gents service install' here; do not
 manage this service until the mismatch is resolved by the engineer."
@@ -584,6 +594,7 @@ QAPP="/Applications/Gents.post-upgrade-broken.app"
 test -d /Applications/Gents.app || { echo "candidate bundle not present at expected path"; exit 1; }
 test ! -L /Applications/Gents.app || { echo "candidate bundle path is a symlink — resolve manually"; exit 1; }
 test ! -e "$QAPP" || { echo "quarantine name exists — choose another"; exit 1; }
+test ! -L "$QAPP" || { echo "quarantine name is a symlink — choose a fresh real path"; exit 1; }
 mv /Applications/Gents.app "$QAPP" || { echo "quarantine mv FAILED — state is now UNKNOWN (partial move possible): STOP, inspect both /Applications/Gents.app and $QAPP by hand, do not retry"; exit 1; }
 test ! -e /Applications/Gents.app || { echo "candidate bundle still present after mv — state UNKNOWN: STOP and inspect both paths"; exit 1; }
 
@@ -601,6 +612,7 @@ QHOME="$GENTS_HOME.post-upgrade-broken"
 test -d "$GENTS_HOME" || { echo "live home not a directory at expected path"; exit 1; }
 test ! -L "$GENTS_HOME" || { echo "live home path is a symlink — resolve manually"; exit 1; }
 test ! -e "$QHOME" || { echo "quarantine name exists — choose another"; exit 1; }
+test ! -L "$QHOME" || { echo "quarantine name is a symlink — choose a fresh real path"; exit 1; }
 mv "$GENTS_HOME" "$QHOME" || { echo "quarantine mv FAILED — state is now UNKNOWN (partial move possible): STOP, inspect both $GENTS_HOME and $QHOME by hand, do not retry, preserve the snapshot at $BACKUP"; exit 1; }
 test ! -e "$GENTS_HOME" || { echo "live home path still exists after mv — state UNKNOWN: STOP and inspect both paths; do not restore over an unknown state"; exit 1; }
 test ! -L "$GENTS_HOME" || { echo "live home path is a symlink after mv — state UNKNOWN: STOP and inspect; do not restore over an unknown state"; exit 1; }
