@@ -1,0 +1,278 @@
+---
+sidebar_position: 4
+---
+
+# Manual same-home upgrade runbook
+
+Manual, fully-verified upgrade of an existing Gents home directory to a new
+release, with a complete backup and a tested rollback path. The automated
+installers stop at version checks and signing verification; this runbook adds
+explicit human **STOP gates** so a bad candidate artifact or an unverifiable
+environment never reaches the live home.
+
+Scope and limits:
+
+- One home directory, one writer. A node has one identity, one home, and one
+  runtime process. Never run the desktop app and a manual `gents serve`
+  against the same home at the same time.
+- No builds: use only published candidate artifacts plus their published
+  checksum and signature files. If any of those are missing, STOP at the gate.
+- No data migrations are performed by this document. Any store migration runs
+  inside the new binary on first start, after the backup gate.
+- In-app upgrade reporting and self-update are out of scope.
+
+Placeholders used throughout — fill these in from your environment. Never
+paste secrets, tokens, or private node data into logs or tickets:
+
+- `CANDIDATE_DMG` — candidate macOS `.dmg` artifact
+- `CANDIDATE_SHA256SUMS` — published `SHA256SUMS` file for the release
+- `CANDIDATE_SIG` — published signature file for the checksums
+- `OLD_DMG` — installer for the version currently running (rollback path)
+- `HOME` — the Gents home directory being upgraded (default `~/.gents`)
+- `OLD_APP` — retained copy of the previous `Gents.app` (step 3)
+- `BACKUP` — the complete home snapshot created in step 4
+- `DESKTOP_PID` / `SERVER_PID` — process IDs observed in step 2
+
+## STOP gates
+
+Do not proceed past a gate whose condition is not met. A gate either passes
+with recorded evidence or the upgrade is aborted.
+
+| Gate | Condition | Evidence to record |
+| --- | --- | --- |
+| G1 artifact | Candidate artifact, its `SHA256SUMS`, and the signature over the checksums all exist and are named for this release | file names + sizes |
+| G2 checksum | `shasum -a 256 -c` reports the candidate OK | command output |
+| G3 signature | The checksum signature verifies with the project's published verification procedure | verification output |
+| G4 signing | `codesign --verify --deep --strict --verbose=2` on the installed bundle exits 0 and Gatekeeper assessment passes | command output |
+| G5 versions | Candidate and installed versions match the release notes | recorded versions |
+| G6 processes | Both processes (desktop and server) identified, owned by you, and quittable | PIDs and commands |
+| G7 capacity | Free space on the home volume is at least twice the home directory size | `df` output |
+| G8 backup | Snapshot completed, size and file counts match, lock file absent from the snapshot | `du`/file-count output |
+| G9 single-writer | After install, exactly one server process holds the home | process listing |
+| G10 identity | Node DID and a probe session survive the upgrade unchanged | recorded DID/session values |
+
+If the release provides no `SHA256SUMS` or no signature file for the candidate,
+that is a missing candidate artifact or hash — STOP at G1 and obtain the
+missing files from the release. Never accept a checksum computed from the
+artifact itself, or a hash quoted only in chat or an issue body.
+
+## 1. Record the current state
+
+Run these inspection commands and record their output before changing
+anything:
+
+```sh
+ls -la HOME
+cat HOME/runtime.json 2>/dev/null
+defaults read /Applications/Gents.app/Contents/Info CFBundleShortVersionString
+defaults read /Applications/Gents.app/Contents/Info CFBundleVersion
+codesign -dv /Applications/Gents.app 2>&1 | head -5
+```
+
+Record the node identity and one session identifier so gate G10 can compare
+later. Use the node's documented read-only identity and session queries
+against the **running** node; record the values verbatim.
+
+If you cannot obtain the DID or a session id read-only, STOP: gate G10 cannot
+be evaluated, and an upgrade without identity verification is not a verified
+upgrade.
+
+## 2. Quit the desktop app and the server
+
+The desktop bundle runs two cooperating processes: the `Gents.app` UI process
+and a `bridge_runner` sidecar, which in turn owns a `gents serve` server
+process holding the home. Quit order matters: the desktop owns the server, so
+quit the desktop first and let it stop the server — never the reverse.
+
+Observe first:
+
+```sh
+ps aux | grep -E 'Gents.app|bridge_runner|gents serve' | grep -v grep
+lsof -nP -iTCP -sTCP:LISTEN
+```
+
+Record `DESKTOP_PID` and `SERVER_PID`. Then quit through the app itself
+(app quit → sidecar exits → server exits). Do not `kill -9` either process as
+the primary path.
+
+Verify both are gone:
+
+```sh
+ps -p DESKTOP_PID -o pid,command 2>/dev/null || echo "desktop gone"
+ps -p SERVER_PID  -o pid,command 2>/dev/null || echo "server gone"
+lsof -nP -iTCP -sTCP:LISTEN
+```
+
+**STOP gate G6**: if a process will not exit via normal quit, or an unknown
+process still holds the home, do not proceed. Investigate who owns it and
+which home it holds. As a last resort use a plain `kill` (SIGTERM) on the
+recorded PIDs, wait, re-verify, and record that you did so.
+
+Also confirm the home's data-directory lock is free. The server holds that
+lock for its lifetime; a live lock with no server process means STOP and
+investigate:
+
+```sh
+lsof +D HOME/data 2>/dev/null | head
+```
+
+## 3. Retain the old app for rollback
+
+Keep the currently-installed bundle before it is replaced:
+
+```sh
+cp -Rp /Applications/Gents.app OLD_APP
+codesign --verify --deep --strict OLD_APP
+```
+
+The retained copy must still verify. Confirm `OLD_DMG` exists and note its
+checksum from the old release's published checksums (rollback gate, step 9).
+
+## 4. Take a complete consistent home snapshot
+
+The server is down, so the home is quiescent. Take a full snapshot, not an
+incremental or a partial "backup directory".
+
+Check capacity first (**STOP gate G7** — insufficient free space means free
+space or abort; never snapshot onto a nearly-full volume):
+
+```sh
+du -sh HOME
+df -h HOME
+```
+
+Snapshot while nothing is running:
+
+```sh
+mkdir -p "$(dirname BACKUP)"
+ditto HOME BACKUP
+```
+
+Verify the snapshot is complete and consistent:
+
+```sh
+du -sh BACKUP
+find BACKUP -type f | wc -l
+find HOME    -type f | wc -l
+ls -la BACKUP/data/ | grep -i lock || echo "no live lock in snapshot"
+```
+
+**STOP gate G8**: snapshot missing, size or file-count mismatch, or a live
+lock inside the snapshot (meaning the server was still running) → do not
+install anything; redo from step 2. Confirm the snapshot permissions allow
+restoration by the same user:
+
+```sh
+ls -ld BACKUP BACKUP/data
+```
+
+## 5. Install the candidate (verify the artifact first)
+
+Verify before the artifact touches the system — gates G1–G4:
+
+```sh
+shasum -a 256 -c CANDIDATE_SHA256SUMS
+```
+
+Then verify `CANDIDATE_SIG` over `CANDIDATE_SHA256SUMS` using the project's
+published signature-verification procedure, and record the output (G3).
+
+Mount and install:
+
+```sh
+hdiutil attach CANDIDATE_DMG
+# copy the bundle to /Applications per the release instructions, then:
+hdiutil detach DEV_NAME
+```
+
+Verify signing and Gatekeeper on the installed bundle:
+
+```sh
+codesign --verify --deep --strict --verbose=2 /Applications/Gents.app
+spctl -a -vv /Applications/Gents.app
+```
+
+**STOP gate G4**: any codesign or Gatekeeper failure → remove the installed
+candidate bundle and report the artifact. Do not bypass with `xattr -d` or any
+quarantine-stripping shortcut. The old app is still retained at step 3, so
+nothing is lost by stopping here.
+
+## 6. Same-home single-writer startup
+
+Start the desktop app normally. It starts its sidecar, which starts the server
+against the same home — one writer, enforced by the server's data-directory
+lock. Start nothing else against `HOME`.
+
+```sh
+open /Applications/Gents.app
+sleep 5
+ps aux | grep -E 'bridge_runner|gents serve' | grep -v grep
+lsof -nP -iTCP -sTCP:LISTEN
+```
+
+**STOP gate G9**: two server processes, a server that is not yours, or a
+server that exited immediately → quit everything (step 2) and do not retry
+blind. A server exiting at startup after an upgrade usually means a store
+migration or version incompatibility — capture the error output and stop.
+
+If the desktop app fails to start the server, do not launch a manual
+`gents serve` as a workaround while the desktop is running: that creates a
+second writer. Quit the desktop first, then diagnose.
+
+## 7. Verify identity, version and history
+
+```sh
+defaults read /Applications/Gents.app/Contents/Info CFBundleShortVersionString
+```
+
+Then repeat the read-only identity and session probes from step 1:
+
+- The node DID must be unchanged, compared verbatim.
+- The probe session must still resolve, with its original content and history
+  intact — spot-check the latest entry against what you recorded in step 1.
+
+**STOP gate G10**: a different DID, or the probe session missing or rewritten,
+is an identity or data regression. Quit both processes (step 2), restore from
+`BACKUP` (step 9), and report. Do not re-create identity or accept a new DID:
+node identity anchors authorization, so a changed DID means the upgrade did
+not preserve the home.
+
+Exercise the app briefly (open a session, send one request) and confirm the
+session history that existed before the upgrade is still listed. Record what
+you checked.
+
+## 8. Confirm and clean up
+
+Only after G10 passes. Keep, do not delete:
+
+- `BACKUP` — until the next successful upgrade, at minimum
+- `OLD_APP` — until the new version is confirmed good in normal use
+- `OLD_DMG` — the only way to rebuild the rollback path if `OLD_APP` is lost
+
+## 9. Rollback
+
+Use when any gate fails after install, or the new version misbehaves:
+
+```sh
+# 1. Quit the new desktop app and its server exactly as in step 2; verify both gone
+# 2. Remove the candidate bundle
+rm -rf /Applications/Gents.app
+# 3. Restore the retained old bundle
+cp -Rp OLD_APP /Applications/Gents.app
+codesign --verify --deep --strict /Applications/Gents.app
+# 4. Replace the live home with the snapshot; keep the broken state for diagnosis
+mv HOME HOME.post-upgrade-broken
+ditto BACKUP HOME
+# 5. Start the old app (step 6 flow) and verify single-writer + DID/session
+```
+
+The snapshot predates the new binary's first start, so any store migration the
+new version performed is discarded with the broken home.
+
+Rollback acceptance: the old version is reported by the old bundle, the DID
+and probe session match step 1, session history is intact, and exactly one
+server process is running. Only then discard `HOME.post-upgrade-broken` —
+never before.
+
+If rollback itself fails any gate, STOP and report with the recorded evidence
+from every step. Do not attempt repair-in-place on the live home.
