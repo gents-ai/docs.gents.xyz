@@ -133,6 +133,15 @@ chat or an issue body.
   must show `Authority=Developer ID Application: …` and a team identifier.
   Record that output as the identity evidence; if the authority line shows
   anything else (for example an ad-hoc or unidentified signer), STOP.
+- **Team identifier as release provenance.** The expected team identifier is
+  release provenance: it is whatever the release notes / release decision for
+  **this** build records (typically the same team ID as prior releases from
+  this channel — it is visible on every previously accepted artifact, and it
+  is not a secret, but the expected value belongs in the release provenance
+  record, not in this document). Compare the observed TeamIdentifier against
+  that recorded expectation; a mismatch is a STOP even if the signature is
+  otherwise valid. Never accept an expected team ID quoted in chat or an
+  issue: derive it from the release's own provenance record.
 - **Notarization is a third fact.** `spctl -a -vv` reports either `accepted`
   (notarized and approved) or `rejected ... source=Unnotarized Developer ID`
   (signed but not notarized).
@@ -353,7 +362,13 @@ Start the server through the same service path (or launch the desktop app
 and let it start the managed service), then verify:
 
 ```sh
-"$GENTS_SERVICE_BIN" service start || open /Applications/Gents.app
+# Start the server through exactly ONE owner. Do NOT fall back to the
+# desktop app: a failed 'service start' may be a real error, and the
+# desktop app would start its own managed server — the double-writer
+# condition G9 exists to catch, created by the recovery step itself.
+# Pick one owner for this procedure (the launchd service below), run
+# it, verify it, and fail-stop on any error.
+"$GENTS_SERVICE_BIN" service start || { echo "service start FAILED — fix the cause, do not open the desktop app as a fallback"; exit 1; }
 sleep 5
 "$GENTS_SERVICE_BIN" service status 2>&1
 launchctl print "gui/$(id -u)/$SERVICE_LABEL" 2>&1 | head -10
@@ -437,7 +452,12 @@ codesign -dv /Applications/Gents.app 2>&1 | grep -E 'Authority|TeamIdentifier'
 # 4. Quarantine the post-upgrade home under a fresh name, restore the snapshot
 QHOME="$GENTS_HOME.post-upgrade-broken"
 test ! -e "$QHOME" || { echo "quarantine name exists — choose another"; exit 1; }
-mv "$GENTS_HOME" "$QHOME"
+# Refuse to restore over any surviving path at the live name: the mv must
+# have fully completed. -L also rejects a dangling symlink where the real
+# home used to be.
+test ! -e "$GENTS_HOME" || { echo "live home path still exists (partial mv?) — resolve manually"; exit 1; }
+test ! -L "$GENTS_HOME" || { echo "live home path is a symlink — resolve manually"; exit 1; }
+mv "$GENTS_HOME" "$QHOME" 2>/dev/null || true   # mv already done in the normal case
 ditto "$BACKUP" "$GENTS_HOME"
 diff -r "$BACKUP" "$GENTS_HOME" && echo "RESTORED CONTENT IDENTICAL"
 ls -ld "$GENTS_HOME" "$GENTS_HOME/data"   # metadata spot-check, as in step 4
