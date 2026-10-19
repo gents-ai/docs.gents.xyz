@@ -4,18 +4,22 @@ sidebar_position: 4
 
 # Manual same-home upgrade runbook
 
-Manual, verified upgrade of an existing Gents home directory to a new
-release, with a complete backup and a tested rollback path. The automated
+Manual procedure for upgrading an existing Gents home directory to a new
+release, with a full backup and a designed rollback path. The automated
 installers stop at version checks and signature verification; this runbook
 adds explicit human **STOP gates** so a bad candidate artifact or an
 unverifiable environment never reaches the live home.
 
+Honesty note: this procedure was prepared by inspection of the product source
+and release pipeline. It has **not** been executed end-to-end; treat the
+first run as a rehearsal and record what actually happens at every gate.
+
 Scope and limits:
 
 - One home directory, one writer. A node has one identity, one home, and one
-  active server process. The one-writer rule is enforced by a `data.lock`
-  file inside the home's data directory, so a second server cannot start on
-  the same home — but you should still never intend two.
+  active server process. The one-writer rule is an OS advisory lock
+  (`flock`) on a lock file **beside** the data directory, enforced when a
+  server starts — it cannot be checked by looking at the file alone.
 - No builds: use only published release artifacts plus the release's
   published checksum manifest. If the manifest is missing, STOP at the gate.
 - No data migrations are performed by this document. Any store migration runs
@@ -27,36 +31,44 @@ Scope and limits:
 Do not guess process ownership; it is what the code does:
 
 - The runtime server is the CLI subcommand **`gents server --home <home>`**
-  (see `crates/gents-cli/src/cli/args.rs`, `Command::Server`).
+  (`crates/gents-cli/src/cli/args.rs`, `Command::Server`; no `serve`
+  subcommand exists).
 - On macOS the production server runs as a **per-user launchd LaunchAgent**.
-  The agent definition is written by `gents service install`
-  (`crates/gents-cli/src/native_service.rs`) to
-  `~/Library/LaunchAgents/<service-label>.plist`, runs
+  `gents service install` (`crates/gents-cli/src/native_service.rs`) writes
+  `~/Library/LaunchAgents/<service-label>.plist` running
   `<executable> server --home <home>` with `RunAtLoad` and
   `KeepAlive`-on-nonzero-exit.
-- The desktop app **manages that launchd service** (it installs, starts,
-  stops and observes it through `NativeServiceManager`); it does not parent
-  the server process. Quitting the desktop app does **not** stop the server,
-  and because of `KeepAlive`, killing the server process makes launchd
-  restart it.
-- The only supported ways to stop the server are therefore
-  `gents service stop` (or the desktop app's managed-server stop), which
-  tells launchd to unload the agent.
-- The desktop bundle ships the same `gents` CLI as a bundled sidecar binary
-  (`externalBin: binaries/gents`); the CLI you use in this runbook should be
-  that bundled copy or an installed release CLI of the same version.
-- The app's test/live-fixture binaries (for example `bridge_runner`) are not
-  production processes; do not treat them as part of the runtime.
+- The desktop app manages that launchd service (it installs, starts, stops
+  and observes it through `NativeServiceManager`,
+  `crates/gents-desktop-bridge/src/tauri_commands/managed_server.rs`, using
+  its own `current_exe()` as the server executable). It does **not** parent
+  the server process. Quitting the desktop app does not stop the server, and
+  killing the server process makes launchd restart it.
+- The only supported way to stop the server is `gents service stop` (or the
+  desktop app's managed-server stop), which unloads the LaunchAgent.
+- The desktop bundle ships the CLI at
+  `Gents.app/Contents/MacOS/gents` (staged by
+  `scripts/package-macos-desktop.sh`); use that copy or an installed release
+  CLI of the same version for the `gents service` commands below.
+- `bridge_runner` (`apps/gents-desktop/src-tauri/src/bin/bridge_runner.rs`)
+  is a **test/live-fixture harness**, not a shipped production process; it is
+  not referenced by the bundle configuration. Do not treat it as part of the
+  runtime.
 
 Placeholders used throughout — fill these in from your environment. Never
-paste secrets, tokens, or private node data into logs or tickets:
+paste secrets, tokens, or private node data (DIDs, agent IDs, peer IDs,
+listen addresses) into logs or tickets:
 
+- `GENTS_HOME` — the Gents home directory being upgraded (default
+  `~/.gents`). Deliberately **not** named `HOME`: `HOME` is a reserved shell
+  variable, and redefining it makes every unquoted command operate on your
+  real home directory.
 - `CANDIDATE_DMG` — candidate macOS `.dmg` artifact
-- `CANDIDATE_SHA256SUMS` — published `SHA256SUMS` file for the release
+- `CANDIDATE_SHA256SUMS` — the release's published checksum manifest (for
+  example `SHA256SUMS-desktop-macos.txt`)
 - `OLD_DMG` — installer for the version currently running (rollback path)
-- `HOME` — the Gents home directory being upgraded (default `~/.gents`)
 - `OLD_APP` — retained copy of the previous `Gents.app` (step 3)
-- `BACKUP` — the complete home snapshot created in step 4
+- `BACKUP` — a **fresh** backup destination that must not exist before step 4
 - `SERVICE_LABEL` — the launchd service label (from the installed plist)
 
 ## STOP gates
@@ -66,68 +78,73 @@ with recorded evidence or the upgrade is aborted.
 
 | Gate | Condition | Evidence to record |
 | --- | --- | --- |
-| G1 artifact | Candidate artifact and its `SHA256SUMS` manifest both exist and are named for this release | file names + sizes |
+| G1 artifact | Candidate artifact and its checksum manifest both exist and are named for this release | file names + sizes |
 | G2 checksum | `shasum -a 256 -c` reports the candidate OK | command output |
-| G3 manifest integrity | The checksum manifest's integrity is verified the way the release channel documents (see below) | verification output |
-| G4 signing | The installed bundle passes `codesign --verify --deep --strict` and you have recorded its actual notarization status (see below) | command output |
+| G3 manifest provenance | You understand and record how much trust the manifest carries (see below) | written provenance statement |
+| G4 signing | The installed bundle passes `codesign --verify --deep --strict` and you record its actual notarization status (see below) | command output |
 | G5 versions | Candidate and installed versions match the release notes | recorded versions |
-| G6 processes | Server stopped via `gents service stop` and verified stopped | service status + process listing |
+| G6 stopped | Server stopped via `gents service stop`; no process holds the home lock | service status, process listing, lock-holder check with exit status |
 | G7 capacity | Free space on the home volume is at least twice the home directory size | `df` output |
-| G8 backup | Snapshot completed, size and file counts match, lock file absent from the snapshot | `du`/file-count output |
-| G9 single-writer | After install, exactly one server process holds the home | service status + process listing |
+| G8 backup | Fresh snapshot at an empty destination; **content-level** identity with the source verified | `diff -r` result plus `du`/file counts |
+| G9 single-writer | After install, exactly one server process holds the home lock | lock-holder check showing exactly one PID |
 | G10 identity | Node DID and a probe session survive the upgrade unchanged | recorded DID/session values |
 
-If the release provides no `SHA256SUMS` for the candidate, that is a missing
-candidate artifact/hash — STOP at G1 and obtain the manifest from the
-release. Never accept a checksum computed from the artifact itself, or a hash
-quoted only in chat or an issue body.
+If the release provides no checksum manifest, that is a missing candidate
+artifact/hash — STOP at G1 and obtain the manifest from the release. Never
+accept a checksum computed from the artifact itself, or a hash quoted only in
+chat or an issue body.
 
-### G3: what you can and cannot verify about manifest integrity
+### G3: manifest provenance — what exists and what does not
 
-- **Trust anchor:** the checksum manifest is only as trustworthy as the
-  channel you fetched it from. Verify it against the release channel's
-  documented integrity mechanism (for example, a checksum published over a
-  second authenticated channel, or the release page's commit/asset history).
-  If the release provides **no** such integrity mechanism, G3 is a
-  **documented limitation**: record that manifest integrity rests on channel
-  trust alone, and treat every later gate as your only defense.
-- **Do not invent a signature step.** If the release does not publish a
-  signature over the manifest, there is nothing to verify — do not write down
-  "signature verified" when no signature exists.
+- The release pipeline publishes **checksum manifests** (for example
+  `SHA256SUMS-cli-macos.txt`, `SHA256SUMS-desktop-macos.txt`) but does **not**
+  publish any signature over them. There is no detached signature, cosign
+  bundle, or GPG signature to verify; do not invent one and do not claim one.
+- The project instead signs the **artifacts themselves** (Developer ID
+  `codesign`, and notarization when the pipeline's notarize step succeeds —
+  see G4).
+- Therefore the manifest's authenticity rests on the **integrity of the
+  channel you fetched it from** (the GitHub release page of this repository,
+  fetched over TLS). Record that statement in your evidence. If you fetched
+  the manifest or the artifact from anywhere else, treat G3 as failed.
 
 ### G4: signing and notarization are two different facts
 
 - `codesign --verify --deep --strict` proves a valid **Developer ID
-  signature** (identity-bound, team ID). This is necessary.
-- **Notarization is a separate fact.** Check the actual status:
-  `spctl -a -vv` reports either `accepted` (notarized and approved) or
+  signature** (identity-bound, team ID). This is required, always.
+- **Notarization is a separate fact.** `spctl -a -vv` reports either
+  `accepted` (notarized and approved) or
   `rejected ... source=Unnotarized Developer ID` (signed but not notarized).
-- If your release channel has **explicitly approved shipping an unnotarized
-  build**, then "rejected / Unnotarized Developer ID" is an **expected
-  result**, not a failure: record it verbatim, record the approval, and
-  expect Gatekeeper to block first launch on other machines (users must
-  right-click-open or the admin must admit the app). First launch **on the
-  upgrading machine** still works because the operator installs it directly.
-- If unnotarized shipping was **not** approved, treat `rejected /
-  Unnotarized Developer ID` as a STOP.
+- **Verified Developer ID signature + unnotarized is an acceptable outcome
+  only when the operator has explicitly approved shipping that build
+  unnotarized** — the approval is recorded **outside this document** (release
+  decision/ticket), not by editing this runbook. In that case record the
+  verbatim `spctl` output and the approval reference and continue. Expect
+  Gatekeeper to block first launch on other machines; that is a
+  distribution consideration, not a defect. Do **not** make any Gatekeeper or
+  system-global change to work around it.
+- If no such approval exists, treat `rejected / Unnotarized Developer ID` as
+  a STOP.
 
 ## 1. Record the current state
 
 Run these inspection commands and record their output before changing
-anything:
+anything. Do **not** dump `runtime.json` or any config file: it contains the
+node DID, agent ID, peer ID and listen addresses. Probe identity through the
+node's documented read-only GraphQL/CLI interface instead and record only
+what the gates need:
 
 ```sh
-ls -la HOME
-cat HOME/runtime.json 2>/dev/null
 defaults read /Applications/Gents.app/Contents/Info CFBundleShortVersionString
 defaults read /Applications/Gents.app/Contents/Info CFBundleVersion
 codesign -dv /Applications/Gents.app 2>&1 | head -5
 spctl -a -vv /Applications/Gents.app 2>&1
+ls -la "$GENTS_HOME"
 ```
 
 Record the node identity and one session identifier so gate G10 can compare
-later. Use the node's documented read-only identity and session queries
-against the **running** node; record the values verbatim.
+later, using the node's documented read-only identity and session queries
+against the running node. Record the values verbatim.
 
 If you cannot obtain the DID or a session id read-only, STOP: gate G10 cannot
 be evaluated, and an upgrade without identity verification is not a verified
@@ -140,7 +157,8 @@ server is a launchd agent, so stop the service first, then quit the app.
 
 ```sh
 # Observe (read-only) before changing anything
-gents service status 2>&1
+GENTS_SERVICE_BIN="/Applications/Gents.app/Contents/MacOS/gents"
+"$GENTS_SERVICE_BIN" service status 2>&1
 launchctl print gui/$(id -u)/SERVICE_LABEL 2>&1 | head -20
 /bin/ps aux | grep -E '[g]ents server' || echo "no gents server process"
 ```
@@ -148,24 +166,33 @@ launchctl print gui/$(id -u)/SERVICE_LABEL 2>&1 | head -20
 Record the server PID if one is running. Then stop in this order:
 
 ```sh
-gents service stop        # unloads the LaunchAgent; launchd stops the server
-launchctl print gui/$(id -u)/SERVICE_LABEL 2>&1 | head -5   # should show not-registered/not-running
+"$GENTS_SERVICE_BIN" service stop   # unloads the LaunchAgent; launchd stops the server
+launchctl print gui/$(id -u)/SERVICE_LABEL 2>&1 | head -5
 /bin/ps aux | grep -E '[g]ents server' || echo "server gone"
 ```
 
-Verify the home's data lock is free:
+Now check the home lock holder. The lock file is
+`$GENTS_HOME/data.lock` (beside the data directory). **Its presence or
+absence proves nothing**: the server takes an advisory lock on it and never
+unlinks it, so the file persists after a clean exit. What matters is whether
+any process currently holds it:
 
 ```sh
-lsof HOME/data.lock 2>/dev/null || echo "lock free"
+lsof "$GENTS_HOME/data.lock"; echo "lsof exit: $?"
 ```
 
-Now quit the desktop app from its own menu. (Do the reverse order and
-launchd's `KeepAlive` will just restart the server under you.)
+- No output, exit status `1`: no process holds the lock — proceed.
+- Any output: some process still holds the home — **STOP (G6)** and identify
+  it before continuing.
+- Any other exit status or an error message: the check itself failed —
+  **STOP (G6)**; do not treat a failed check as "nothing found".
 
-**STOP gate G6**: if `gents service stop` fails, or a `gents server` process
-still holds the home after the service is stopped, do not proceed.
-Investigate who owns the process and which home it holds before any further
-step.
+Then quit the desktop app from its own menu. (If you stop only the server
+process, launchd's `KeepAlive` restarts it under you.)
+
+**STOP gate G6** covers this entire step: a service that will not stop, a
+server process that survives it, or an inconclusive lock-holder check all
+mean stop and investigate.
 
 ## 3. Retain the old app for rollback
 
@@ -177,48 +204,43 @@ codesign --verify --deep --strict OLD_APP
 ```
 
 The retained copy must still verify. Confirm `OLD_DMG` exists and note its
-checksum from the old release's published checksums (rollback gate, step 9).
+checksum from the old release's published manifest (rollback gate, step 9).
 
 ## 4. Take a complete consistent home snapshot
 
-The server is stopped, so the home is quiescent. Take a full snapshot, not an
-incremental or a partial "backup directory".
-
-Check capacity first (**STOP gate G7** — insufficient free space means free
-space or abort; never snapshot onto a nearly-full volume):
-
-```sh
-du -sh HOME
-df -h HOME
-```
-
-Snapshot while nothing is running:
+The server is stopped and the lock is unheld, so the home is quiescent. Take
+a full snapshot to a **fresh destination that does not exist yet** — copying
+into an existing directory merges the old and new trees into a snapshot that
+never existed consistently:
 
 ```sh
+test ! -e BACKUP || { echo "BACKUP destination already exists — choose a fresh one"; exit 1; }
+du -sh "$GENTS_HOME"
+df -h "$GENTS_HOME"    # need free >= 2x the du figure — record both
 mkdir -p "$(dirname BACKUP)"
-ditto HOME BACKUP
+ditto "$GENTS_HOME" BACKUP
 ```
 
-Verify the snapshot is complete and consistent:
+**STOP gate G7**: insufficient free space means free space or abort; never
+snapshot onto a nearly-full volume.
+
+Verify the snapshot by **content**, not by size or file counts (allocated
+blocks and path counts cannot detect truncated or stale content):
 
 ```sh
+diff -r "$GENTS_HOME" BACKUP && echo "SNAPSHOT CONTENT IDENTICAL"
+echo "snapshot files: $(find BACKUP -type f | wc -l)  source files: $(find "$GENTS_HOME" -type f | wc -l)"
 du -sh BACKUP
-find BACKUP -type f | wc -l
-find HOME    -type f | wc -l
-ls -la BACKUP/data/ | grep -i lock || echo "no live lock in snapshot"
-```
-
-**STOP gate G8**: snapshot missing, size or file-count mismatch, or a live
-lock inside the snapshot (meaning something was still running) → do not
-install anything; redo from step 2. Confirm the snapshot permissions allow
-restoration by the same user:
-
-```sh
 ls -ld BACKUP BACKUP/data
 ```
 
+`diff -r` must report no differences (`SNAPSHOT CONTENT IDENTICAL`, exit 0).
+**STOP gate G8** on any difference, a file-count mismatch, or a failed
+`diff -r`. (File counts and `du` are recorded for the report, not as proof.)
+
 Do not copy or reposition any database files while any process holds them;
-the snapshot in this step is only safe because the service was stopped first.
+this step is only safe because the service was stopped and the lock verified
+unheld in step 2.
 
 ## 5. Install the candidate (verify the artifact first)
 
@@ -228,8 +250,8 @@ Verify before the artifact touches the system — gates G1–G4:
 shasum -a 256 -c CANDIDATE_SHA256SUMS
 ```
 
-Record how the manifest's own integrity was checked (G3 — see the section
-above; if the channel documents no mechanism, record that limitation).
+Record your G3 provenance statement (channel trust; no manifest signature
+exists — see above).
 
 Mount and install:
 
@@ -247,11 +269,12 @@ spctl -a -vv /Applications/Gents.app
 ```
 
 **STOP gate G4**: any codesign failure is a STOP, always. `spctl` rejection
-is a STOP unless (and only unless) the release channel explicitly approved
-shipping unnotarized builds for this release — in that case record the
-verbatim `Unnotarized Developer ID` output and the approval reference, and
-continue. Do not bypass with `xattr -d` or any quarantine-stripping shortcut.
-The old app is still retained at step 3, so nothing is lost by stopping here.
+(`Unnotarized Developer ID`) is a STOP unless the operator's recorded
+approval (outside this document) explicitly accepts this build shipping
+unnotarized — then record the verbatim output plus the approval reference and
+continue. Do not bypass with `xattr -d`, `spctl --master-disable`, or any
+other Gatekeeper or quarantine change. The old app is still retained at step
+3, so nothing is lost by stopping here.
 
 ## 6. Same-home single-writer startup
 
@@ -259,22 +282,23 @@ Start the server through the same service path (or launch the desktop app
 and let it start the managed service), then verify:
 
 ```sh
-gents service start || open /Applications/Gents.app
+"$GENTS_SERVICE_BIN" service start || open /Applications/Gents.app
 sleep 5
-gents service status 2>&1
+"$GENTS_SERVICE_BIN" service status 2>&1
 /bin/ps aux | grep -E '[g]ents server'
-lsof HOME/data.lock 2>/dev/null
+lsof "$GENTS_HOME/data.lock"; echo "lsof exit: $?"
 ```
 
-**STOP gate G9**: two `gents server` processes, a server that is not yours,
-or a server that exited immediately (check the service's stderr/log path from
-the plist) → stop everything (step 2) and do not retry blind. A server
-exiting at startup after an upgrade usually means a store migration or
+**STOP gate G9**: the lock-holder check must show **exactly one** holder
+process. Two server processes, a server that is not yours, a server that
+exited immediately (check the service's stderr/log path from the plist), or
+an inconclusive check → stop everything (step 2) and do not retry blind. A
+server exiting at startup after an upgrade usually means a store migration or
 version incompatibility — capture the error output and stop.
 
 If startup fails, do not launch extra server processes as a workaround while
-any other is running: that violates the home's one-writer lock. Stop first,
-then diagnose.
+any other is running: the home's advisory lock blocks a second writer at
+start, and you should not fight it. Stop first, then diagnose.
 
 ## 7. Verify identity, version and history
 
@@ -308,29 +332,38 @@ Only after G10 passes. Keep, do not delete:
 
 ## 9. Rollback
 
-Use when any gate fails after install, or the new version misbehaves:
+Use when any gate fails after install, or the new version misbehaves. The
+procedure is **non-destructive**: nothing is deleted; the post-upgrade state
+is quarantined under a new name until the rollback is verified.
 
 ```sh
-# 1. Stop the new service and quit the desktop app exactly as in step 2; verify both gone
-gents service stop
-# 2. Remove the candidate bundle
-rm -rf /Applications/Gents.app
+# 1. Stop the new service and quit the desktop app exactly as in step 2; verify lock unheld
+"$GENTS_SERVICE_BIN" service stop
+lsof "$GENTS_HOME/data.lock"; echo "lsof exit: $?"
+
+# 2. Move the candidate bundle aside (do not delete it yet)
+mv /Applications/Gents.app /Applications/Gents.post-upgrade-broken.app
+
 # 3. Restore the retained old bundle
 cp -Rp OLD_APP /Applications/Gents.app
 codesign --verify --deep --strict /Applications/Gents.app
-# 4. Replace the live home with the snapshot; keep the broken state for diagnosis
-mv HOME HOME.post-upgrade-broken
-ditto BACKUP HOME
+
+# 4. Quarantine the post-upgrade home, restore the full-home snapshot
+test ! -e "$GENTS_HOME.post-upgrade-broken" || { echo "quarantine name exists — choose another"; exit 1; }
+mv "$GENTS_HOME" "$GENTS_HOME.post-upgrade-broken"
+ditto BACKUP "$GENTS_HOME"
+diff -r BACKUP "$GENTS_HOME" && echo "RESTORED CONTENT IDENTICAL"
+
 # 5. Start the old service (step 6 flow) and verify single-writer + DID/session
 ```
 
 The snapshot predates the new binary's first start, so any store migration the
-new version performed is discarded with the broken home.
+new version performed is discarded with the quarantined home.
 
 Rollback acceptance: the old version is reported by the old bundle, the DID
-and probe session match step 1, session history is intact, and exactly one
-`gents server` process is running. Only then discard
-`HOME.post-upgrade-broken` — never before.
+and probe session match step 1, session history is intact, and the
+lock-holder check shows exactly one `gents server` process. Only then may the
+quarantined `.post-upgrade-broken` copies be cleaned up — never before.
 
 If rollback itself fails any gate, STOP and report with the recorded evidence
 from every step. Do not attempt repair-in-place on the live home.
