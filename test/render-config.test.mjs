@@ -107,7 +107,7 @@ test('a ${VAR} substitution member folds into a note under the real values', () 
   assert.deepEqual(foldSubstitutions(schema.$defs.Kind), {
     type: 'string',
     enum: ['OpenAiCompatible', 'OpenRouter'],
-    'x-gents-notes': ['Also accepts `${VAR}` or `${VAR:-default}`, substituted when the pack loads.'],
+    'x-gents-notes': ['Also accepts ${VAR} or ${VAR:-default}, substituted when the pack loads.'],
   });
   const entry = {id: 'backend', title: 'Backend', description: null, schema: 'config/backend.schema.json'};
   const page = renderConfig([entry], new Map([['backend', schema]]), RELEASE_STAMP)[2].content;
@@ -144,5 +144,14 @@ test('annotated helper members fold into notes, and variants are named by their 
   assert.ok(page.includes('| `kind: "query" \\| "read"` | [`QueryToolDecl`]'), 'query variant named by kind');
   assert.match(page, /`kind`: Surrounding whitespace is trimmed; blank means create\./);
   assert.ok(!page.includes('variant 1') && !page.includes('pattern'), 'no anonymous variants or raw patterns');
+  assert.deepEqual(unsafeMdx(page), []);
+});
+
+test('${VAR} examples inside notes render once as code', () => {
+  const schema = {type: 'object', properties: {mode: {anyOf: [{enum: ['a']}, {type: 'string', pattern: 'x', 'x-gents-note': 'A ${VAR} substitution.'}]}}};
+  const entry = {id: 'm', title: 'M', description: null, schema: 'config/m.schema.json'};
+  const page = renderConfig([entry], new Map([['m', schema]]), RELEASE_STAMP)[2].content;
+  assert.ok(page.includes('A `${VAR}` substitution.'), 'one code span');
+  assert.ok(!page.includes('``'), 'never double-wrapped');
   assert.deepEqual(unsafeMdx(page), []);
 });

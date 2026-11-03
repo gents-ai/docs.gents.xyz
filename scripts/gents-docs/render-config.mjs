@@ -51,7 +51,7 @@ const isNull = (s) => s && typeof s === 'object' && (s.type === 'null' || (s.con
 const isSchemaObject = (s) => s !== null && typeof s === 'object';
 
 const NOTES = 'x-gents-notes';
-const SUBSTITUTION_NOTE = `Also accepts ${'`${VAR}`'} or ${'`${VAR:-default}`'}, substituted when the pack loads.`;
+const SUBSTITUTION_NOTE = 'Also accepts ${VAR} or ${VAR:-default}, substituted when the pack loads.';
 
 /** An anyOf member that only admits a `${...}` substitution string (bundles without x-gents-note). */
 function isSubstitution(member) {
@@ -63,6 +63,9 @@ function isSubstitution(member) {
     Object.keys(member).every((key) => ['type', 'pattern', 'description'].includes(key))
   );
 }
+
+/** Note text with its ${VAR} examples as code, so MDX shows them literally. */
+const noteText = (note, escape) => escape(note.replace(/\$\{[^}]*\}/g, (example) => `\`${example}\``));
 
 /** A helper member the exporter adds beside the canonical values, and the note it carries. */
 function helperNote(member) {
@@ -259,11 +262,11 @@ class Page {
     }
     const limits = this.constraints(schema);
     if (limits) notes.push(limits);
-    for (const note of schema[NOTES] ?? []) notes.push(cellText(note));
+    for (const note of schema[NOTES] ?? []) notes.push(noteText(note, cellText));
     // A variant's own discriminator fields carry the notes a reader needs to pick it.
     if (Array.isArray(schema.allOf) && schema.properties) {
       for (const [key, prop] of Object.entries(schema.properties)) {
-        for (const note of (isSchemaObject(prop) && prop[NOTES]) || []) notes.push(`${code(key)}: ${cellText(note)}`);
+        for (const note of (isSchemaObject(prop) && prop[NOTES]) || []) notes.push(`${code(key)}: ${noteText(note, cellText)}`);
       }
     }
     return notes.join('<br />');
@@ -297,7 +300,7 @@ class Page {
         ),
       );
       if (nullable(schema)) out.push('May also be `null`.');
-      for (const note of schema[NOTES] ?? []) out.push(escapeText(note));
+      for (const note of schema[NOTES] ?? []) out.push(noteText(note, escapeText));
       return out;
     }
     if (schema.properties && Object.keys(schema.properties).length) {
