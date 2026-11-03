@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {renderConfig, validateConfigIndex} from '../scripts/gents-docs/render-config.mjs';
+import {foldSubstitutions, renderConfig, validateConfigIndex} from '../scripts/gents-docs/render-config.mjs';
 import {RELEASE_STAMP, danglingAnchors, fixtureJson, unsafeMdx} from './helpers.mjs';
 
 const index = await fixtureJson('config/index.json');
@@ -94,4 +94,23 @@ test('boolean schemas render as any and never', () => {
   assert.match(line('value'), /\| any \|/);
   assert.match(line('either'), /\| any or `"x"` \|/);
   assert.match(line('blocked'), /\| never \|/);
+});
+
+test('a ${VAR} substitution member folds into a note under the real values', () => {
+  const substitution = {type: 'string', pattern: '(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}'};
+  const schema = {
+    type: 'object',
+    required: ['provider_kind'],
+    properties: {provider_kind: {$ref: '#/$defs/Kind'}, mode: {anyOf: [{type: 'string', enum: ['a', 'b']}, substitution]}},
+    $defs: {Kind: {anyOf: [{type: 'string', enum: ['OpenAiCompatible', 'OpenRouter']}, substitution]}},
+  };
+  assert.deepEqual(foldSubstitutions(schema.$defs.Kind), {type: 'string', enum: ['OpenAiCompatible', 'OpenRouter'], 'x-gents-interpolable': true});
+  const entry = {id: 'backend', title: 'Backend', description: null, schema: 'config/backend.schema.json'};
+  const page = renderConfig([entry], new Map([['backend', schema]]), RELEASE_STAMP)[2].content;
+  assert.ok(!page.includes('variant 2'), 'the substitution is not shown as a variant');
+  assert.match(page, /\| `"OpenAiCompatible"` \|/);
+  assert.match(page, /Also accepts `\$\{VAR\}` or `\$\{VAR:-default\}`, substituted when the pack loads\./);
+  const mode = page.split('\n').find((line) => line.startsWith('| `mode` |'));
+  assert.match(mode, /Values: `"a"`; `"b"`<br \/>Also accepts/);
+  assert.equal(schema.$defs.Kind.anyOf.length, 2, 'the input schema is not mutated');
 });

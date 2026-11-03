@@ -50,6 +50,41 @@ const isNull = (s) => s && typeof s === 'object' && (s.type === 'null' || (s.con
 /** JSON Schema allows `true` and `false` as whole schemas; schemars emits `true` for free-form values. */
 const isSchemaObject = (s) => s !== null && typeof s === 'object';
 
+const INTERPOLABLE = 'x-gents-interpolable';
+const SUBSTITUTION_NOTE = `Also accepts ${'`${VAR}`'} or ${'`${VAR:-default}`'}, substituted when the pack loads.`;
+
+/** An anyOf member that only admits a `${...}` substitution string. */
+function isSubstitution(member) {
+  return (
+    isSchemaObject(member) &&
+    member.type === 'string' &&
+    typeof member.pattern === 'string' &&
+    member.pattern.includes('\\$\\{') &&
+    Object.keys(member).every((key) => ['type', 'pattern', 'description'].includes(key))
+  );
+}
+
+/**
+ * Authored schemas let a constrained string also be a `${VAR}` substitution, as
+ * an extra anyOf member. Readers need the real values plus one note, so the
+ * member is folded into a flag on the schema that owns it.
+ */
+export function foldSubstitutions(node) {
+  if (Array.isArray(node)) return node.map(foldSubstitutions);
+  if (!isSchemaObject(node)) return node;
+  const out = {};
+  for (const [key, value] of Object.entries(node)) out[key] = foldSubstitutions(value);
+  for (const key of ['anyOf', 'oneOf']) {
+    const members = out[key];
+    if (!Array.isArray(members) || !members.some(isSubstitution)) continue;
+    const rest = members.filter((member) => !isSubstitution(member));
+    delete out[key];
+    if (rest.length === 1 && isSchemaObject(rest[0])) return {...rest[0], ...out, [INTERPOLABLE]: true};
+    return {...out, [key]: rest, [INTERPOLABLE]: true};
+  }
+  return out;
+}
+
 function nonNull(members) {
   return members.filter((m) => !isNull(m));
 }
@@ -207,6 +242,7 @@ class Page {
     }
     const limits = this.constraints(schema);
     if (limits) notes.push(limits);
+    if (schema[INTERPOLABLE]) notes.push(SUBSTITUTION_NOTE);
     return notes.join('<br />');
   }
 
@@ -238,6 +274,7 @@ class Page {
         ),
       );
       if (nullable(schema)) out.push('May also be `null`.');
+      if (schema[INTERPOLABLE]) out.push(SUBSTITUTION_NOTE);
       return out;
     }
     if (schema.properties && Object.keys(schema.properties).length) {
@@ -313,7 +350,7 @@ function overviewPage(index, stamp) {
   return [
     frontMatter({title: 'Configuration', sidebar_label: 'Overview', sidebar_position: 0, custom_edit_url: null}),
     stampBlock(stamp),
-    'Configuration schemas exported from gents. Each page lists the fields, their types, defaults and allowed values.',
+    'Configuration schemas exported from gents. Each page lists the fields, their types, defaults and allowed values. String fields marked as such also accept a `${VAR}` or `${VAR:-default}` substitution, resolved from the environment when the pack loads.',
     table(
       ['Schema', 'Description'],
       index.map((entry) => [`[${escapeText(entry.title)}](./${entry.id}.md)`, cellText(entry.description)]),
@@ -336,7 +373,7 @@ export function renderConfig(index, schemas, stamp) {
   index.forEach((entry, i) => {
     const schema = schemas.get(entry.id);
     if (!schema || typeof schema !== 'object') throw new Error(`${entry.schema} is missing or not a JSON object`);
-    files.push({path: `${entry.id}.md`, content: renderConfigPage(entry, schema, stamp, i + 1)});
+    files.push({path: `${entry.id}.md`, content: renderConfigPage(entry, foldSubstitutions(schema), stamp, i + 1)});
   });
   return files;
 }
