@@ -47,6 +47,9 @@ function refName(ref) {
 
 const isNull = (s) => s && typeof s === 'object' && (s.type === 'null' || (s.const === null && !s.type));
 
+/** JSON Schema allows `true` and `false` as whole schemas; schemars emits `true` for free-form values. */
+const isSchemaObject = (s) => s !== null && typeof s === 'object';
+
 function nonNull(members) {
   return members.filter((m) => !isNull(m));
 }
@@ -60,7 +63,7 @@ function enumValues(schema) {
   if (!Array.isArray(members)) return null;
   const values = [];
   for (const member of nonNull(members)) {
-    if (member && 'const' in member) values.push({value: member.const, description: member.description});
+    if (isSchemaObject(member) && 'const' in member) values.push({value: member.const, description: member.description});
     else if (Array.isArray(member?.enum)) {
       for (const value of member.enum) values.push({value, description: member.description});
     } else return null;
@@ -80,7 +83,7 @@ function variantLabel(member, i) {
   const props = member.properties ?? {};
   const required = member.required ?? [];
   for (const [key, prop] of Object.entries(props)) {
-    if (prop && 'const' in prop && required.includes(key)) return `${key}: ${JSON.stringify(prop.const)}`;
+    if (isSchemaObject(prop) && 'const' in prop && required.includes(key)) return `${key}: ${JSON.stringify(prop.const)}`;
   }
   const keys = Object.keys(props);
   if (keys.length === 1 && required.includes(keys[0])) return keys[0];

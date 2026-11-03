@@ -76,3 +76,22 @@ test('validateConfigIndex enforces the contract', () => {
   assert.throws(() => validateConfigIndex([{...ok, id: '../x'}]), /not a safe page id/);
   assert.throws(() => validateConfigIndex([ok, ok]), /duplicated/);
 });
+
+test('boolean schemas render as any and never', () => {
+  const entry = {id: 'free', title: 'Free', description: null, schema: 'config/free.schema.json'};
+  const schema = {
+    type: 'object',
+    required: ['kind'],
+    properties: {
+      kind: {const: 'free'},
+      value: true,
+      either: {oneOf: [true, {const: 'x'}]},
+      blocked: false,
+    },
+  };
+  const [, , page] = renderConfig([entry], new Map([['free', schema]]), RELEASE_STAMP).map((f) => f.content);
+  const line = (field) => page.split('\n').find((l) => l.startsWith(`| \`${field}\` |`));
+  assert.match(line('value'), /\| any \|/);
+  assert.match(line('either'), /\| any or `"x"` \|/);
+  assert.match(line('blocked'), /\| never \|/);
+});
