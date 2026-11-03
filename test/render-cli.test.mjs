@@ -72,3 +72,21 @@ test('validateCli rejects a command tree that breaks the contract', () => {
   assert.throws(() => validateCli({name: 'gents', path: ['gents'], args: [], subcommands: [{name: '../x', path: ['gents', '../x'], args: [], subcommands: []}]}), /cannot be a file name/);
   assert.throws(() => validateCli({name: 'gents', path: ['gents'], args: {}, subcommands: []}), /args is not an array/);
 });
+
+test('before_help precedes usage and after_help follows the argument tables', () => {
+  const withHelp = structuredClone(cli);
+  const version = withHelp.subcommands.find((sub) => sub.name === 'version');
+  version.before_help = 'Reads the running binary, not the node.';
+  version.after_help = 'Examples:\n  gents version\n  gents version --json';
+  const page = new Map(renderCli(withHelp, RELEASE_STAMP).map((f) => [f.path, f.content])).get('version.md');
+  const before = page.indexOf('Reads the running binary, not the node.');
+  const usage = page.indexOf('```', before);
+  const after = page.indexOf('Examples:');
+  assert.ok(before > 0 && before < usage, 'before_help sits above usage');
+  assert.ok(after > usage, 'after_help sits below the tables');
+  assert.match(page.slice(after), /```[^\n]*\ngents version\ngents version --json\n```/);
+});
+
+test('bundles without before_help/after_help still render', () => {
+  assert.ok(!files.get('version.md').includes('undefined'));
+});

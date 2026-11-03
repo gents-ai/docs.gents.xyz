@@ -71,18 +71,37 @@ export function fenced(text, lang = 'text') {
  */
 export function helpBlocks(text) {
   if (!text) return [];
-  return String(text)
-    .split(/\n\s*\n/)
-    .map((block) => block.replace(/\s+$/, ''))
-    .filter((block) => block.trim() !== '')
-    .map((block) => {
-      const lines = block.split('\n');
-      if (lines.every((line) => /^\s{2,}\S/.test(line) || line.trim() === '')) {
-        const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length));
-        return fenced(lines.map((l) => l.slice(indent)).join('\n'));
+  // clap help puts a label line directly above its indented examples
+  // ("Examples:\n  gents init"), so each run of indented lines is its own fence.
+  const out = [];
+  for (const block of String(text).split(/\n\s*\n/)) {
+    let prose = [];
+    let example = [];
+    const flushProse = () => {
+      if (prose.length) out.push(prose.map((line) => escapeText(line.trim())).join('\n'));
+      prose = [];
+    };
+    const flushExample = () => {
+      if (example.length) {
+        const indent = Math.min(...example.map((l) => l.match(/^\s*/)[0].length));
+        out.push(fenced(example.map((l) => l.slice(indent).replace(/\s+$/, '')).join('\n')));
       }
-      return lines.map((line) => escapeText(line.trim())).join('\n');
-    });
+      example = [];
+    };
+    for (const line of block.split('\n')) {
+      if (line.trim() === '') continue;
+      if (/^\s{2,}\S/.test(line)) {
+        flushProse();
+        example.push(line);
+      } else {
+        flushExample();
+        prose.push(line);
+      }
+    }
+    flushProse();
+    flushExample();
+  }
+  return out;
 }
 
 /**

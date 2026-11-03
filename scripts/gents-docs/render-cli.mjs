@@ -115,6 +115,8 @@ function commandBody(command, {inheritedGlobals, isRoot, pageLevel, optionsId}) 
   // clap's long_about is the full doc text and already starts with `about`.
   if (command.long_about) out.push(...helpBlocks(command.long_about));
   else if (command.about) out.push(escapeText(command.about));
+  // before_help/after_help arrived after the first bundles; older ones omit them.
+  if (command.before_help) out.push(...helpBlocks(command.before_help));
   out.push(fenced(command.usage || [...command.path, '[OPTIONS]'].join(' ')));
   if (command.aliases?.length) out.push(`Aliases: ${command.aliases.map(code).join(', ')}`);
 
@@ -126,6 +128,7 @@ function commandBody(command, {inheritedGlobals, isRoot, pageLevel, optionsId}) 
   const options = own.filter((arg) => !arg.positional);
   if (positionals.length) out.push(label('Arguments'), argsTable(positionals));
   if (options.length) out.push(label('Options', optionsId), argsTable(options));
+  if (command.after_help) out.push(...helpBlocks(command.after_help));
   return out;
 }
 

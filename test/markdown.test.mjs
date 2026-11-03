@@ -53,3 +53,12 @@ test('stampBlock names the tag and links the commit', () => {
   assert.match(stamp, /https:\/\/github\.com\/gents-ai\/gents\/commit\/bd502b00a890dfb5dbb945261807b2113f0ed3ee/);
   assert.match(stampBlock({...RELEASE_STAMP, source: 'fixture'}), /Test fixture/);
 });
+
+test('helpBlocks fences the examples under a label line', () => {
+  const blocks = helpBlocks('Quick start:\n  gents init\n  gents server\n\nOr without the Codex TUI:\n  gents chat');
+  assert.equal(blocks.length, 4);
+  assert.equal(blocks[0], 'Quick start:');
+  assert.match(blocks[1], /^```[^\n]*\ngents init\ngents server\n```$/);
+  assert.equal(blocks[2], 'Or without the Codex TUI:');
+  assert.match(blocks[3], /^```[^\n]*\ngents chat\n```$/);
+});
