@@ -50,10 +50,10 @@ const isNull = (s) => s && typeof s === 'object' && (s.type === 'null' || (s.con
 /** JSON Schema allows `true` and `false` as whole schemas; schemars emits `true` for free-form values. */
 const isSchemaObject = (s) => s !== null && typeof s === 'object';
 
-const INTERPOLABLE = 'x-gents-interpolable';
+const NOTES = 'x-gents-notes';
 const SUBSTITUTION_NOTE = `Also accepts ${'`${VAR}`'} or ${'`${VAR:-default}`'}, substituted when the pack loads.`;
 
-/** An anyOf member that only admits a `${...}` substitution string. */
+/** An anyOf member that only admits a `${...}` substitution string (bundles without x-gents-note). */
 function isSubstitution(member) {
   return (
     isSchemaObject(member) &&
@@ -64,10 +64,16 @@ function isSubstitution(member) {
   );
 }
 
+/** A helper member the exporter adds beside the canonical values, and the note it carries. */
+function helperNote(member) {
+  if (isSchemaObject(member) && typeof member['x-gents-note'] === 'string') return member['x-gents-note'];
+  return isSubstitution(member) ? SUBSTITUTION_NOTE : null;
+}
+
 /**
- * Authored schemas let a constrained string also be a `${VAR}` substitution, as
- * an extra anyOf member. Readers need the real values plus one note, so the
- * member is folded into a flag on the schema that owns it.
+ * Authored schemas add helper members beside a field's canonical values (a
+ * `${VAR}` substitution, trimmed or blank spellings). Readers need the values
+ * plus one sentence per helper, so each helper folds into a note on its owner.
  */
 export function foldSubstitutions(node) {
   if (Array.isArray(node)) return node.map(foldSubstitutions);
@@ -76,11 +82,14 @@ export function foldSubstitutions(node) {
   for (const [key, value] of Object.entries(node)) out[key] = foldSubstitutions(value);
   for (const key of ['anyOf', 'oneOf']) {
     const members = out[key];
-    if (!Array.isArray(members) || !members.some(isSubstitution)) continue;
-    const rest = members.filter((member) => !isSubstitution(member));
+    if (!Array.isArray(members) || !members.some(helperNote)) continue;
+    const notes = [...new Set(members.map(helperNote).filter(Boolean))];
+    const rest = members.filter((member) => !helperNote(member));
     delete out[key];
-    if (rest.length === 1 && isSchemaObject(rest[0])) return {...rest[0], ...out, [INTERPOLABLE]: true};
-    return {...out, [key]: rest, [INTERPOLABLE]: true};
+    if (rest.length === 1 && isSchemaObject(rest[0])) {
+      return {...rest[0], ...out, [NOTES]: [...(rest[0][NOTES] ?? []), ...notes]};
+    }
+    return {...out, [key]: rest, [NOTES]: notes};
   }
   return out;
 }
@@ -113,12 +122,20 @@ function nullable(schema) {
   return Array.isArray(members) && members.some(isNull);
 }
 
-/** What a oneOf member is called: its tag value, its single key, or its title. */
+/** What a oneOf member is called: its tag value(s), its single key, or its title. */
 function variantLabel(member, i) {
   const props = member.properties ?? {};
   const required = member.required ?? [];
   for (const [key, prop] of Object.entries(props)) {
     if (isSchemaObject(prop) && 'const' in prop && required.includes(key)) return `${key}: ${JSON.stringify(prop.const)}`;
+  }
+  // A variant chosen by a field with several accepted values, e.g. kind "create" | "write".
+  for (const [key, prop] of Object.entries(props)) {
+    const values = enumValues(prop);
+    if (!values) continue;
+    const listed = values.map(({value}) => JSON.stringify(value)).join(' | ');
+    const optional = !required.includes(key) || nullable(prop) ? ' (or omitted)' : '';
+    return `${key}: ${listed}${optional}`;
   }
   const keys = Object.keys(props);
   if (keys.length === 1 && required.includes(keys[0])) return keys[0];
@@ -242,7 +259,13 @@ class Page {
     }
     const limits = this.constraints(schema);
     if (limits) notes.push(limits);
-    if (schema[INTERPOLABLE]) notes.push(SUBSTITUTION_NOTE);
+    for (const note of schema[NOTES] ?? []) notes.push(cellText(note));
+    // A variant's own discriminator fields carry the notes a reader needs to pick it.
+    if (Array.isArray(schema.allOf) && schema.properties) {
+      for (const [key, prop] of Object.entries(schema.properties)) {
+        for (const note of (isSchemaObject(prop) && prop[NOTES]) || []) notes.push(`${code(key)}: ${cellText(note)}`);
+      }
+    }
     return notes.join('<br />');
   }
 
@@ -274,7 +297,7 @@ class Page {
         ),
       );
       if (nullable(schema)) out.push('May also be `null`.');
-      if (schema[INTERPOLABLE]) out.push(SUBSTITUTION_NOTE);
+      for (const note of schema[NOTES] ?? []) out.push(escapeText(note));
       return out;
     }
     if (schema.properties && Object.keys(schema.properties).length) {

@@ -104,7 +104,11 @@ test('a ${VAR} substitution member folds into a note under the real values', () 
     properties: {provider_kind: {$ref: '#/$defs/Kind'}, mode: {anyOf: [{type: 'string', enum: ['a', 'b']}, substitution]}},
     $defs: {Kind: {anyOf: [{type: 'string', enum: ['OpenAiCompatible', 'OpenRouter']}, substitution]}},
   };
-  assert.deepEqual(foldSubstitutions(schema.$defs.Kind), {type: 'string', enum: ['OpenAiCompatible', 'OpenRouter'], 'x-gents-interpolable': true});
+  assert.deepEqual(foldSubstitutions(schema.$defs.Kind), {
+    type: 'string',
+    enum: ['OpenAiCompatible', 'OpenRouter'],
+    'x-gents-notes': ['Also accepts `${VAR}` or `${VAR:-default}`, substituted when the pack loads.'],
+  });
   const entry = {id: 'backend', title: 'Backend', description: null, schema: 'config/backend.schema.json'};
   const page = renderConfig([entry], new Map([['backend', schema]]), RELEASE_STAMP)[2].content;
   assert.ok(!page.includes('variant 2'), 'the substitution is not shown as a variant');
@@ -113,4 +117,32 @@ test('a ${VAR} substitution member folds into a note under the real values', () 
   const mode = page.split('\n').find((line) => line.startsWith('| `mode` |'));
   assert.match(mode, /Values: `"a"`; `"b"`<br \/>Also accepts/);
   assert.equal(schema.$defs.Kind.anyOf.length, 2, 'the input schema is not mutated');
+});
+
+test('annotated helper members fold into notes, and variants are named by their discriminator', () => {
+  const trimmed = 'Surrounding whitespace is trimmed; blank means create.';
+  const substitution = 'A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads.';
+  const helper = (note) => ({type: 'string', pattern: '^\\s*x\\s*$', 'x-gents-note': note});
+  const schema = {
+    type: 'object',
+    properties: {entries: {type: 'array', items: {$ref: '#/$defs/SurfaceToolDecl'}}},
+    $defs: {
+      WriteToolDecl: {type: 'object', properties: {collection: {type: 'string'}}, required: ['collection']},
+      QueryToolDecl: {type: 'object', properties: {collection: {type: 'string'}}, required: ['collection']},
+      SurfaceToolDecl: {
+        anyOf: [
+          {allOf: [{$ref: '#/$defs/WriteToolDecl'}], properties: {kind: {anyOf: [{enum: ['create', 'write', null]}, helper(trimmed), helper(substitution)]}}},
+          {allOf: [{$ref: '#/$defs/QueryToolDecl'}], properties: {kind: {anyOf: [{enum: ['query', 'read']}, helper(trimmed), helper(substitution)]}}, required: ['kind']},
+        ],
+      },
+    },
+  };
+  const entry = {id: 'surface', title: 'Surface', description: null, schema: 'config/surface.schema.json'};
+  const page = renderConfig([entry], new Map([['surface', schema]]), RELEASE_STAMP)[2].content;
+  // Pipes inside a table cell are escaped, so the labels read `"create" \| "write"` in the source.
+  assert.ok(page.includes('| `kind: "create" \\| "write" (or omitted)` | [`WriteToolDecl`]'), 'write variant named by kind');
+  assert.ok(page.includes('| `kind: "query" \\| "read"` | [`QueryToolDecl`]'), 'query variant named by kind');
+  assert.match(page, /`kind`: Surrounding whitespace is trimmed; blank means create\./);
+  assert.ok(!page.includes('variant 1') && !page.includes('pattern'), 'no anonymous variants or raw patterns');
+  assert.deepEqual(unsafeMdx(page), []);
 });
