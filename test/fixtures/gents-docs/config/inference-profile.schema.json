@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InferenceProfile",
+  "type": "object",
+  "properties": {
+    "backend_id": {"description": "Backend that serves the model.", "type": "string"},
+    "model_name": {"description": "Model ID from the backend's catalog.", "type": "string"},
+    "reasoning_effort": {
+      "anyOf": [{"$ref": "#/$defs/ReasoningEffort"}, {"type": "null"}],
+      "default": null
+    }
+  },
+  "required": ["backend_id", "model_name"],
+  "$defs": {
+    "ReasoningEffort": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    }
+  }
+}

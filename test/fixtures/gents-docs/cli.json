@@ -1,0 +1,289 @@
+{
+  "version": "0.0.0-fixture",
+  "name": "gents",
+  "path": ["gents"],
+  "about": "Fixture CLI for rendering tests",
+  "long_about": null,
+  "usage": "gents [OPTIONS] <COMMAND>",
+  "aliases": [],
+  "args": [
+    {
+      "id": "home",
+      "long": "home",
+      "short": null,
+      "value_name": "HOME",
+      "help": "Node home directory, e.g. <user>/{name}",
+      "long_help": null,
+      "required": false,
+      "positional": false,
+      "multiple": false,
+      "default_values": ["~/.gents"],
+      "possible_values": [],
+      "env": "GENTS_HOME",
+      "global": true
+    },
+    {
+      "id": "verbose",
+      "long": "verbose",
+      "short": "v",
+      "value_name": null,
+      "help": "More output",
+      "long_help": null,
+      "required": false,
+      "positional": false,
+      "multiple": true,
+      "default_values": [],
+      "possible_values": [],
+      "env": null,
+      "global": true
+    },
+    {
+      "id": "help",
+      "long": "help",
+      "short": "h",
+      "value_name": null,
+      "help": "Print help",
+      "long_help": null,
+      "required": false,
+      "positional": false,
+      "multiple": false,
+      "default_values": [],
+      "possible_values": [],
+      "env": null,
+      "global": false
+    }
+  ],
+  "subcommands": [
+    {
+      "name": "service",
+      "path": ["gents", "service"],
+      "about": "Install and control the native runtime service",
+      "long_about": null,
+      "usage": "gents service [OPTIONS] <COMMAND>",
+      "aliases": ["svc"],
+      "args": [
+        {
+          "id": "home",
+          "long": "home",
+          "short": null,
+          "value_name": "HOME",
+          "help": "Node home directory, e.g. <user>/{name}",
+          "long_help": null,
+          "required": false,
+          "positional": false,
+          "multiple": false,
+          "default_values": ["~/.gents"],
+          "possible_values": [],
+          "env": "GENTS_HOME",
+          "global": true
+        },
+        {
+          "id": "help",
+          "long": "help",
+          "short": "h",
+          "value_name": null,
+          "help": "Print help",
+          "long_help": null,
+          "required": false,
+          "positional": false,
+          "multiple": false,
+          "default_values": [],
+          "possible_values": [],
+          "env": null,
+          "global": false
+        }
+      ],
+      "subcommands": [
+        {
+          "name": "install",
+          "path": ["gents", "service", "install"],
+          "about": "Install the per-user service",
+          "long_about": "Install the per-user service.\n\nWrites the unit file, then starts it unless --no-start is given.\nExample:\n\n    gents service install --no-start\n    gents service status",
+          "usage": "gents service install [OPTIONS] [ROOT]",
+          "aliases": [],
+          "args": [
+            {
+              "id": "root",
+              "long": null,
+              "short": null,
+              "value_name": "ROOT",
+              "help": "Tool root for host tools",
+              "long_help": null,
+              "required": false,
+              "positional": true,
+              "multiple": false,
+              "default_values": [],
+              "possible_values": [],
+              "env": null,
+              "global": false
+            },
+            {
+              "id": "no_start",
+              "long": "no-start",
+              "short": null,
+              "value_name": null,
+              "help": "Do not start the service after installing",
+              "long_help": null,
+              "required": false,
+              "positional": false,
+              "multiple": false,
+              "default_values": [],
+              "possible_values": [],
+              "env": null,
+              "global": false
+            },
+            {
+              "id": "ceiling",
+              "long": "ceiling",
+              "short": "c",
+              "value_name": "CEILING",
+              "help": "Most host access any agent gets",
+              "long_help": "Most host access any agent gets.\n\nAgents can use less, never more.",
+              "required": true,
+              "positional": false,
+              "multiple": false,
+              "default_values": [],
+              "possible_values": [
+                {"name": "readwrite", "help": "Read and change files | run commands"},
+                {"name": "readonly", "help": null},
+                {"name": "meta-only", "help": "No host files or commands"}
+              ],
+              "env": null,
+              "global": false
+            }
+          ],
+          "subcommands": []
+        },
+        {
+          "name": "logs",
+          "path": ["gents", "service", "logs"],
+          "about": "Read service logs",
+          "long_about": null,
+          "usage": "gents service logs <COMMAND>",
+          "aliases": [],
+          "args": [],
+          "subcommands": [
+            {
+              "name": "show",
+              "path": ["gents", "service", "logs", "show"],
+              "about": "Show recent log lines",
+              "long_about": null,
+              "usage": "gents service logs show [OPTIONS] <UNIT>...",
+              "aliases": ["cat"],
+              "args": [
+                {
+                  "id": "unit",
+                  "long": null,
+                  "short": null,
+                  "value_name": "UNIT",
+                  "help": "Units to read",
+                  "long_help": null,
+                  "required": true,
+                  "positional": true,
+                  "multiple": true,
+                  "default_values": [],
+                  "possible_values": [],
+                  "env": null,
+                  "global": false
+                },
+                {
+                  "id": "since",
+                  "long": "since",
+                  "short": null,
+                  "value_name": "WHEN",
+                  "help": "Start time; `1h` means an hour ago",
+                  "long_help": null,
+                  "required": false,
+                  "positional": false,
+                  "multiple": false,
+                  "default_values": ["1h"],
+                  "possible_values": [],
+                  "env": "GENTS_LOG_SINCE",
+                  "global": false
+                }
+              ],
+              "subcommands": []
+            },
+            {
+              "name": "help",
+              "path": ["gents", "service", "logs", "help"],
+              "about": "Print this message or the help of the given subcommand(s)",
+              "long_about": null,
+              "usage": "gents service logs help [COMMAND]...",
+              "aliases": [],
+              "args": [],
+              "subcommands": []
+            }
+          ]
+        },
+        {
+          "name": "help",
+          "path": ["gents", "service", "help"],
+          "about": "Print this message or the help of the given subcommand(s)",
+          "long_about": null,
+          "usage": "gents service help [COMMAND]...",
+          "aliases": [],
+          "args": [],
+          "subcommands": []
+        }
+      ]
+    },
+    {
+      "name": "config",
+      "path": ["gents", "config"],
+      "about": "Read | write configuration documents",
+      "long_about": null,
+      "usage": null,
+      "aliases": [],
+      "args": [],
+      "subcommands": [
+        {
+          "name": "get",
+          "path": ["gents", "config", "get"],
+          "about": "Print one value",
+          "long_about": null,
+          "usage": "gents config get <KEY>",
+          "aliases": [],
+          "args": [
+            {
+              "id": "key",
+              "long": null,
+              "short": null,
+              "value_name": null,
+              "help": "Dotted key such as `node.name`",
+              "long_help": null,
+              "required": true,
+              "positional": true,
+              "multiple": false,
+              "default_values": [],
+              "possible_values": [],
+              "env": null,
+              "global": false
+            }
+          ],
+          "subcommands": []
+        }
+      ]
+    },
+    {
+      "name": "version",
+      "path": ["gents", "version"],
+      "about": "Print build and release metadata",
+      "long_about": null,
+      "usage": "gents version",
+      "aliases": [],
+      "args": [],
+      "subcommands": []
+    },
+    {
+      "name": "help",
+      "path": ["gents", "help"],
+      "about": "Print this message or the help of the given subcommand(s)",
+      "long_about": null,
+      "usage": "gents help [COMMAND]...",
+      "aliases": [],
+      "args": [],
+      "subcommands": []
+    }
+  ]
+}

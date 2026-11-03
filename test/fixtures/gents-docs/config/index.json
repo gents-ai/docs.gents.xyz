@@ -1,0 +1,14 @@
+[
+  {
+    "id": "node",
+    "title": "Node configuration",
+    "description": "Settings a node reads at startup.",
+    "schema": "config/node.schema.json"
+  },
+  {
+    "id": "inference-profile",
+    "title": "Inference profile",
+    "description": "A backend and model selection for an agent.",
+    "schema": "config/inference-profile.schema.json"
+  }
+]

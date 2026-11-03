@@ -18,3 +18,8 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Generated from the gents docs bundle (scripts/sync-gents-docs.mjs)
+/docs/reference/cli/
+/docs/reference/config/
+/.gents-docs/
