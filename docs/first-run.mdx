@@ -1,0 +1,105 @@
+---
+sidebar_position: 3
+title: First run
+description: The setup steps the Gents desktop app shows the first time you open it.
+---
+
+# First run
+
+The first time you open Gents, setup walks you through creating a node and
+connecting a model provider. Each section below is one setup step, named as
+the app names it.
+
+## 1. Let's get set up
+
+Choose where your node runs.
+
+**Local node** creates a node that runs independently in the background on
+this computer.
+
+- **Node name**: the node's name. Its identity and data live in `~/.gents`.
+  The portrait next to the name is the node's avatar; click it to roll a new
+  one.
+- **Tool ceiling**: the most host access any agent on this node can have.
+  Individual agents can use less, never more.
+  - **Read / write** (default): read and change files, and run commands as
+    you. The tool root is not a sandbox.
+  - **Read only**: read files and run restricted read-only commands.
+  - **Metatools only**: no host files or commands. Configuration and
+    separately enabled remote tools remain available.
+- **Tool root**: the folder host tools work under. It starts as your home
+  directory; type a path or use **Choose…**. Not used with **Metatools only**.
+
+If `~/.gents` already exists, setup continues that node instead of creating a
+second one: the name is fixed and the screen says
+*Found an existing Gents home*.
+
+**Remote connect** connects this device to a Gents node that already runs
+elsewhere. Enter the node's status address (for example
+`https://gents.example.net:8787`), which must be reachable from this device,
+and choose **Request access**. The node's administrator must approve the
+request before it expires. When the screen says *Connected to your node*,
+choose **Continue**. Remote connect skips the next two steps.
+
+Choose **Next** to create or continue the local node.
+
+## 2. Starting Gents
+
+Setup starts the node and shows three steps: **Start local node**,
+**Load saved connections**, and **Start secure client**. When they finish, the
+screen says *Gents is ready*, with the node's identity and data folder. It
+moves on by itself after a moment, or choose **Continue**.
+
+On macOS, the node runs as a background item. If the screen says *Waiting for
+macOS to allow Gents in the background*, turn on Gents under
+**System Settings › General › Login Items & Extensions › Allow in the
+Background** (**Open Login Items settings** takes you there). Startup continues
+by itself once it is allowed.
+
+If a step fails, the screen says *Startup paused*, shows the error and where
+to find the logs (see [Get help](./get-help.mdx#logs)), and offers
+**Try again**.
+
+## 3. Choose an inference provider
+
+Pick a provider, connect it, choose a model, and save. Provider sign-ins and
+the saved configuration are stored by your node.
+
+| Provider | Ways to connect |
+| --- | --- |
+| OpenAI | ChatGPT sign-in, or an OpenAI API key |
+| Anthropic | Claude sign-in (Claude Pro or Max), or an Anthropic API key |
+| Grok | Grok sign-in (SuperGrok or an eligible X Premium+ subscription), or an xAI API key |
+| Local | An OpenAI-compatible server such as Ollama, llama.cpp, or vLLM: endpoint (default `http://127.0.0.1:11434/v1`) and an optional API key |
+| OpenRouter | An OpenRouter API key |
+
+1. Select a provider. If it offers more than one, pick a **Connection method**.
+2. Connect:
+   - A sign-in method starts signing in as soon as you select it; finish in
+     your browser. **Sign in** starts it again, and **Open the sign-in page**
+     reopens the page.
+   - For a key, enter the **API key** and check the **Endpoint**.
+3. Choose **Connect and find models** (**Find models** after a sign-in).
+4. Under **Choose a model**, search the models the provider advertises and
+   pick one. If model discovery is unavailable, enter the exact model ID under
+   **Manual model identifier** and choose **Load model defaults**.
+5. Review **Model defaults**. **Advanced settings** shows the reasoning
+   effort, context window, max output tokens and concurrent requests. You can
+   change the model, reasoning effort and limits later in the agent's
+   **Providers** settings.
+6. Choose **Save and start chatting**.
+
+## 4. Start chatting
+
+Setup opens a session with the node's default agent, **The Engineer**, which
+walks you through configuring Gents for the work you want to do. See
+[Nodes, agents, and sessions](./nodes-and-agents.mdx).
+
+Setup also turns on **Keep running after quit**, in the **Local server**
+section of the node's settings: the node keeps running after you close the
+window or quit the app, and starts when you sign in. **Stop Node** in the menu
+bar or tray menu stops it. With the setting off, quitting the app stops the
+node.
+
+If you quit before choosing a provider, the next launch resumes at
+**Choose an inference provider**.

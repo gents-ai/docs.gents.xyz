@@ -1,0 +1,49 @@
+---
+sidebar_position: 5
+title: Get help
+description: Where to report problems with Gents and how to find its logs.
+---
+
+# Get help
+
+## Report a problem
+
+Report problems and questions as
+[GitHub issues](https://github.com/gents-ai/gents/issues). Include:
+
+- your operating system and its version;
+- the Gents version (the CLI prints it with `gents version`);
+- the step that failed, and the exact error text.
+
+Never include credentials, API keys, or sign-in callback URLs.
+
+## Logs
+
+When startup fails, the app shows where its logs are. The same hint is in the
+**Local server** section of the node's settings, under **Native logs**. It
+also names the file that holds runtime startup errors,
+`logs/runtime-errors.log` in the app's data folder.
+
+### macOS
+
+Open Console.app and filter by subsystem `ai.gents`, or run:
+
+```sh
+/usr/bin/log show --last 1h --predicate 'subsystem == "ai.gents"'
+```
+
+Use the full path: zsh has a `log` builtin that hides `/usr/bin/log`.
+
+### Linux
+
+The desktop app and the node log to the systemd journal:
+
+```sh
+journalctl --user --since '1 hour ago' SYSLOG_IDENTIFIER=gents-desktop SYSLOG_IDENTIFIER=gents-runtime
+```
+
+For the background node's service alone:
+
+```sh
+journalctl --user -u gents-runtime.service
+```

@@ -1,0 +1,103 @@
+---
+sidebar_position: 2
+title: Install
+description: Install the Gents desktop app on macOS or Linux, or the gents CLI on a server, and verify the downloads.
+---
+
+import {Asset, ReleaseCommand, ReleaseLink} from '@site/src/components/GentsRelease';
+
+# Install
+
+Download files from the Gents <ReleaseLink /> release on GitHub. The desktop
+app includes everything it needs; you do not need to install Rust, Node.js, or
+a separate command-line tool.
+
+## macOS (Apple Silicon)
+
+1. Download <Asset name="gents-desktop_{version}_aarch64.dmg" />.
+2. Open the disk image and drag **Gents** to **Applications**.
+3. Launch **Gents** from **Applications**. Keep it there so the background
+   node can find it at the next login.
+
+Intel Macs are not supported. The app is signed and notarized. If macOS refuses
+to open it, do not disable Gatekeeper or strip the quarantine attribute;
+[open an issue](https://github.com/gents-ai/gents/issues) with your macOS
+version and the exact error.
+
+## Linux (x86_64)
+
+The background node runs as a systemd user service (`gents-runtime.service`),
+so it needs a user systemd session.
+
+### Debian package
+
+On Debian 12, Ubuntu, or a compatible newer distribution, download
+<Asset name="gents-desktop_{version}_amd64.deb" /> and install it:
+
+<ReleaseCommand command="sudo apt install ./gents-desktop_{version}_amd64.deb" />
+
+Then launch **Gents** from your application menu.
+
+### AppImage
+
+The AppImage needs glibc 2.36 or newer. Download
+<Asset name="gents-desktop_{version}_x86_64.AppImage" /> and run it:
+
+<ReleaseCommand
+  command={'chmod +x gents-desktop_{version}_x86_64.AppImage\n./gents-desktop_{version}_x86_64.AppImage'}
+/>
+
+If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1`.
+
+## Server / CLI
+
+For a headless runtime, download the `gents` CLI archive for your platform:
+
+| Platform | Archive |
+| --- | --- |
+| Linux x86_64 (glibc 2.36 or newer) | <Asset name="gents-x86_64-unknown-linux-gnu.tar.gz" /> |
+| Linux aarch64 | <Asset name="gents-aarch64-unknown-linux-gnu.tar.gz" /> |
+| macOS Apple Silicon | <Asset name="gents-aarch64-apple-darwin.tar.gz" /> |
+
+Each archive holds one directory, `gents-<target>/`, with the `gents` binary
+and its `LICENSE`. Extract it and check the build:
+
+```sh
+tar -xzf gents-<target>.tar.gz
+./gents-<target>/gents version
+```
+
+`gents version` prints the version, commit and release tag. `gents --help`
+lists the commands and ends with a quick start: `gents init`, `gents server`,
+then `gents codex` or `gents chat`. Every command is in the
+[CLI reference](./reference/cli/index.md).
+
+## Verify checksums
+
+Each release publishes SHA-256 checksums:
+
+| Downloads | Checksum file |
+| --- | --- |
+| macOS disk image | <Asset name="SHA256SUMS-desktop-macos.txt" /> |
+| Linux `.deb` and AppImage | <Asset name="SHA256SUMS-desktop-linux.txt" /> |
+| macOS CLI archive | <Asset name="SHA256SUMS-cli-macos.txt" /> |
+| Linux CLI archives | <Asset name="SHA256SUMS-cli-linux.txt" /> |
+
+Put the checksum file in the same folder as the download, then run the check
+from that folder.
+
+On macOS:
+
+```sh
+shasum -a 256 -c SHA256SUMS-desktop-macos.txt
+```
+
+On Linux, `--ignore-missing` skips the files in the list you did not download:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS-desktop-linux.txt
+```
+
+Use the same commands with the CLI checksum files. Each verified file prints
+`OK`. If a file prints `FAILED`, delete it and download it again; if it still
+fails, [open an issue](https://github.com/gents-ai/gents/issues).

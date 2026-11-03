@@ -18,10 +18,8 @@ function HomepageHeader() {
         </Heading>
         <p className="hero__subtitle">{siteConfig.tagline}</p>
         <div className={styles.buttons}>
-          <Link
-            className="button button--secondary button--lg"
-            to="/docs/intro">
-            Get started
+          <Link className="button button--secondary button--lg" to="/docs/install">
+            Install Gents
           </Link>
         </div>
       </div>
@@ -33,8 +31,8 @@ export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
   return (
     <Layout
-      title={`${siteConfig.title}: The Better way to Agent`}
-      description="Gents is a agent harness designed for sharing context, runs and outcomes. It is fully Verifiable, Auditable, and most importantly secure at the data layer.">
+      title={`${siteConfig.title} documentation`}
+      description="Gents is a desktop app for running your own AI agents. A node runs in the background on your machine and keeps its agents, configuration, sessions, and work as documents in a local, replicated database.">
       <HomepageHeader />
       <main>
         <HomepageFeatures />
