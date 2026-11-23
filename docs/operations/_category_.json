@@ -1,0 +1,8 @@
+{
+  "label": "Operations",
+  "position": 4,
+  "link": {
+    "type": "generated-index",
+    "description": "Runbooks for maintainers who sign, notarize and publish Gents releases."
+  }
+}
