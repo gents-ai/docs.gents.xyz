@@ -45,6 +45,7 @@ const config: Config = {
 
   url: 'https://docs.gents.xyz',
   baseUrl: '/',
+  trailingSlash: false,
 
   organizationName: 'gents-ai',
   projectName: 'docs.gents.xyz',
@@ -125,6 +126,8 @@ const config: Config = {
           items: [
             {label: 'Install', to: '/docs/install'},
             {label: 'First run', to: '/docs/first-run'},
+            {label: 'Architecture', to: '/docs/components/architecture'},
+            {label: 'CLI Reference', to: '/docs/reference/cli'},
             {label: 'Get help', to: '/docs/get-help'},
           ],
         },
