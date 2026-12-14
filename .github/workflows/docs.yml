@@ -1,0 +1,108 @@
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [gents-release-docs]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    env:
+      GENTS_DOCS_SOURCE: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm install --global yarn@1.22.22
+      - run: yarn install --frozen-lockfile
+      - run: yarn test
+      - run: yarn typecheck
+      # prebuild runs scripts/sync-gents-docs.mjs before docusaurus build.
+      - run: yarn build
+      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: actions/configure-pages@v5
+      - if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  # Find the newest gents release (prereleases included) that ships a docs
+  # bundle and desktop installers; if it is newer than the pin, build against it
+  # and open a PR that bumps gents-release.json. PRs opened with GITHUB_TOKEN do
+  # not trigger the build job above, so this job's own build is the check for
+  # that bundle.
+  bump-release:
+    if: github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: bump-gents-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - id: find
+        run: node scripts/find-gents-release.mjs --write
+      - if: steps.find.outputs.tag
+        run: npm install --global yarn@1.22.22 && yarn install --frozen-lockfile
+      - if: steps.find.outputs.tag
+        run: yarn build
+        env:
+          GENTS_DOCS_SOURCE: release
+      - if: steps.find.outputs.tag
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          branch="gents-release/${TAG}"
+          if [ -n "$(gh pr list --head "${branch}" --state open --json number --jq '.[].number')" ]; then
+            echo "A PR for ${TAG} is already open."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git add gents-release.json
+          git commit -m "Pin docs to gents ${TAG}"
+          git push --force origin "${branch}"
+          gh pr create --base main --head "${branch}" \
+            --title "Pin docs to gents ${TAG}" \
+            --body "gents ${TAG} ships a docs bundle and desktop installers. This workflow rendered the bundle and built the site against it before opening this PR."

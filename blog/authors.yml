@@ -8,18 +8,9 @@ gents:
     x: gents-ai
     linkedin: gents-ai
     github: gents-ai
-    # newsletter: https://www.greatfrontend.com
 
 jack:
   name: Jack Zampolin
   title: Gents Maintainer
   url: https://jackzampolin.com
   image_url: https://github.com/gents-ai.png
-  # page:
-    # customize the url of the author page at /blog/authors/<permalink>
-    # permalink: '/all-jack-articles'
-  # socials:
-  #   x: sebastienlorber
-  #   linkedin: sebastienlorber
-  #   github: slorber
-  #   newsletter: https://thisweekinreact.com

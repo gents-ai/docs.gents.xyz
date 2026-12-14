@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeConfig",
+  "description": "Settings for one node.\n\nRead at startup; restart the node to apply a change.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "description": "Display name of the node.",
+      "type": "string",
+      "minLength": 1
+    },
+    "tool_ceiling": {
+      "description": "Most host access any agent may get.",
+      "$ref": "#/$defs/ToolCeiling",
+      "default": "readwrite"
+    },
+    "tool_root": {
+      "description": "Directory host tools may use, e.g. <home>/{work}.\n\nMust be `null` when `tool_ceiling` is `meta-only`.",
+      "type": ["string", "null"],
+      "default": null
+    },
+    "listen": {
+      "description": "Where the status endpoint listens. Off when null.",
+      "anyOf": [{"$ref": "#/$defs/Listen"}, {"type": "null"}]
+    },
+    "log_level": {
+      "type": "string",
+      "enum": ["error", "warn", "info", "debug"],
+      "default": "info"
+    },
+    "peers": {
+      "description": "Nodes this node pairs with.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/Peer"},
+      "default": []
+    },
+    "labels": {
+      "description": "Free-form labels | shown in the fleet view.",
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "max_sessions": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "maximum": 1024,
+      "default": 16
+    },
+    "limits": {
+      "description": "Run limits applied to every request.",
+      "type": "object",
+      "properties": {
+        "turns": {"description": "Most model turns per request.", "type": "integer", "format": "uint32", "minimum": 0},
+        "deadline_secs": {"type": ["integer", "null"], "format": "uint64", "minimum": 0}
+      }
+    },
+    "auth": {"$ref": "#/$defs/Auth"},
+    "legacy_port": {
+      "description": "Use `listen.port`.",
+      "type": "integer",
+      "format": "uint16",
+      "minimum": 0,
+      "maximum": 65535,
+      "deprecated": true
+    }
+  },
+  "required": ["name", "auth"],
+  "$defs": {
+    "ToolCeiling": {
+      "description": "How much host access agents can have.",
+      "oneOf": [
+        {"description": "Read and change files; run commands as you.", "type": "string", "const": "readwrite"},
+        {"description": "Read files and run read-only commands.", "type": "string", "const": "readonly"},
+        {"description": "No host files or commands.", "type": "string", "const": "meta-only"}
+      ]
+    },
+    "Listen": {
+      "type": "object",
+      "properties": {
+        "host": {"type": "string", "default": "127.0.0.1"},
+        "port": {"type": "integer", "format": "uint16", "minimum": 0, "maximum": 65535}
+      },
+      "required": ["port"],
+      "additionalProperties": false
+    },
+    "Peer": {
+      "description": "A paired node.\n\n```text\ndid:key:z6Mk... at https://node.example:8787\n```",
+      "type": "object",
+      "properties": {
+        "did": {"type": "string", "pattern": "^did:key:"},
+        "address": {"type": "string", "format": "uri"},
+        "via": {"description": "Relay peer, if any.", "anyOf": [{"$ref": "#/$defs/Peer"}, {"type": "null"}]}
+      },
+      "required": ["did"]
+    },
+    "Auth": {
+      "description": "How clients authenticate.",
+      "oneOf": [
+        {
+          "description": "A bearer token read from a file.",
+          "type": "object",
+          "properties": {
+            "kind": {"type": "string", "const": "token"},
+            "token_file": {"type": "string"}
+          },
+          "required": ["kind", "token_file"]
+        },
+        {
+          "description": "No authentication; loopback only.",
+          "type": "object",
+          "properties": {"kind": {"type": "string", "const": "none"}},
+          "required": ["kind"]
+        },
+        {
+          "type": "object",
+          "properties": {"Oidc": {"$ref": "#/$defs/Oidc"}},
+          "required": ["Oidc"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Oidc": {
+      "type": "object",
+      "properties": {"issuer": {"type": "string", "format": "uri"}},
+      "required": ["issuer"]
+    },
+    "Unreferenced": {
+      "description": "Not referenced from any field; still documented.",
+      "type": "string"
+    }
+  }
+}

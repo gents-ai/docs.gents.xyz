@@ -1,8 +1,29 @@
+import {existsSync, readFileSync} from 'node:fs';
+import path from 'node:path';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
+
+// The site documents one gents release: the tag pinned in gents-release.json.
+// scripts/sync-gents-docs.mjs renders the generated reference from that
+// release's docs bundle and records what it rendered in the stamp file.
+const pin: {tag: string} = JSON.parse(
+  readFileSync(path.join(__dirname, 'gents-release.json'), 'utf8'),
+);
+const stampFile = path.join(__dirname, '.gents-docs', 'stamp.json');
+const command = process.argv[2];
+if (!existsSync(stampFile) && (command === 'build' || command === 'start')) {
+  throw new Error(
+    'The generated gents reference is missing. Run `yarn sync-docs` ' +
+      '(or `GENTS_DOCS_SOURCE=fixture yarn sync-docs` for local content work).',
+  );
+}
+const stamp: {source: 'release' | 'fixture'; tag: string} | null = existsSync(stampFile)
+  ? JSON.parse(readFileSync(stampFile, 'utf8'))
+  : null;
+const releaseUrl = `https://github.com/gents-ai/gents/releases/tag/${pin.tag}`;
 
 const config: Config = {
   title: 'Gents',
@@ -22,22 +43,20 @@ const config: Config = {
     v4: true, // Improve compatibility with the upcoming Docusaurus v4
   },
 
-  // Set the production url of your site here
   url: 'https://docs.gents.xyz',
-  // Set the /<baseUrl>/ pathname under which your site is served
-  // For GitHub pages deployment, it is often '/<projectName>/'
   baseUrl: '/',
+  trailingSlash: false,
 
-  // GitHub pages deployment config.
-  // If you aren't using GitHub pages, you don't need these.
-  organizationName: 'gents-ai', // Usually your GitHub org/user name.
-  projectName: 'docs.gents.xyz', // Usually your repo name.
+  organizationName: 'gents-ai',
+  projectName: 'docs.gents.xyz',
 
   onBrokenLinks: 'throw',
+  onBrokenAnchors: 'throw',
 
-  // Even if you don't use internationalization, you can use this field to set
-  // useful metadata like html lang. For example, if your site is Chinese, you
-  // may want to replace "en" with "zh-Hans".
+  customFields: {
+    gentsRelease: {tag: pin.tag, version: pin.tag.replace(/^v/, ''), url: releaseUrl},
+  },
+
   i18n: {
     defaultLocale: 'en',
     locales: ['en'],
@@ -49,10 +68,6 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
-          // Please change this to your repo.
-          // Remove this to remove the "edit this page" links.
-          // editUrl:
-          //   'https://github.com/facebook/docusaurus/tree/main/packages/create-docusaurus/templates/shared/',
         },
         blog: {
           showReadingTime: true,
@@ -60,11 +75,7 @@ const config: Config = {
             type: ['rss', 'atom'],
             xslt: true,
           },
-          // Please change this to your repo.
-          // Remove this to remove the "edit this page" links.
-          editUrl:
-            'https://github.com/gents-ai/docs.gents.xyz/tree/main/',
-          // Useful options to enforce blogging best practices
+          editUrl: 'https://github.com/gents-ai/docs.gents.xyz/tree/main/',
           onInlineTags: 'warn',
           onInlineAuthors: 'warn',
           onUntruncatedBlogPosts: 'warn',
@@ -91,12 +102,15 @@ const config: Config = {
       items: [
         {
           type: 'docSidebar',
-          sidebarId: 'tutorialSidebar',
+          sidebarId: 'docsSidebar',
           position: 'left',
-          label: 'Get Started',
+          label: 'Docs',
         },
-        {to: '/marketplace', label: 'Marketplace', position: 'left'},
-        {to: '/blog', label: 'Blog', position: 'left'},
+        {
+          href: releaseUrl,
+          label: stamp?.source === 'fixture' ? `${pin.tag} (fixture reference)` : pin.tag,
+          position: 'right',
+        },
         {
           href: 'https://github.com/gents-ai/gents',
           label: 'GitHub',
@@ -110,23 +124,18 @@ const config: Config = {
         {
           title: 'Docs',
           items: [
-            {
-              label: 'Introduction',
-              to: '/docs/intro',
-            },
+            {label: 'Install', to: '/docs/install'},
+            {label: 'First run', to: '/docs/first-run'},
+            {label: 'Architecture', to: '/docs/components/architecture'},
+            {label: 'CLI Reference', to: '/docs/reference/cli'},
+            {label: 'Get help', to: '/docs/get-help'},
           ],
         },
         {
           title: 'More',
           items: [
-            {
-              label: 'Blog',
-              to: '/blog',
-            },
-            {
-              label: 'GitHub',
-              href: 'https://github.com/gents-ai/gents',
-            },
+            {label: 'Releases', href: 'https://github.com/gents-ai/gents/releases'},
+            {label: 'GitHub', href: 'https://github.com/gents-ai/gents'},
           ],
         },
       ],

@@ -1,13 +1,28 @@
 ---
 sidebar_position: 1
+title: Introduction
+description: What Gents is and where to start.
 ---
 
-# Get Started
+import {ReleaseLink} from '@site/src/components/GentsRelease';
 
-This is the fist 10min with gents. This should walk users through how to install, setup and use the out of box experience with gents. We should have a video showing how to do this as well embedded at the top of the page. 
+# Gents
 
-## Pre-Requisites
+Gents is a local-first runtime and desktop app for AI Agents. A Node runs on your host and stores all Agents, configuration, Sessions, and Requests as Documents in an embedded DefraDB database.
 
-## Install
+This documentation covers Gents <ReleaseLink />.
 
-## Verify
+## Start here
+
+1. [Install](./install.mdx) the desktop app, the `gents` CLI archive, or the container image.
+2. Complete [First run](./first-run.mdx) to initialize a Node and connect a model provider.
+3. Read [Nodes, Agents, and Sessions](./components/nodes-agents-sessions.mdx) to learn the canonical terms.
+
+## Explore the documentation
+
+| Section | Contents |
+| --- | --- |
+| [Architecture & Components](./components/architecture.mdx) | Layered Rust core, DefraDB store, ACP identity, Inference, Packs, Automation, and Clients. |
+| [CLI Reference](./reference/cli/index.md) | Every `gents` command and flag, generated from the release docs bundle. |
+| [Configuration Reference](./reference/config/index.md) | Every configuration Document schema, generated from the release docs bundle. |
+| [Get help](./get-help.mdx) | Bug reports, diagnostic commands, and log locations on macOS and Linux. |

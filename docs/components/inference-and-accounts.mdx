@@ -1,0 +1,96 @@
+---
+sidebar_position: 4
+title: Inference and Accounts
+description: Shared InferenceBackend connections, OAuth accounts and pools, InferenceProfiles, and concurrency controls.
+---
+
+# Inference and Accounts
+
+## Purpose
+
+`gents-inference` owns provider connections, model discovery, OAuth credential resolution, account rotation, and request admission. Separating **Backends** from **Profiles** lets multiple Agents share one provider connection and concurrency pool without duplicating credentials.
+
+## Core objects and state
+
+| Document | Responsibility |
+| --- | --- |
+| `InferenceBackend` | Shared provider connection: `provider_kind`, `endpoint`, `auth`, `max_concurrent` (default `4`), `max_queue_depth` (default `100`), and timeouts. |
+| `InferenceProfile` | Selectable model preset bound to one `backend_id`: `model_name`, `reasoning_effort`, `context_window`, `max_output_tokens`, `service_tier`, and optional `sampling_id` / `execution_id`. |
+| `InferenceSampling` | Optional sampling overrides (temperature, top-p) shared across profiles. Unsupported explicit settings are rejected. |
+| `InferenceExecution` | Owned-loop turn limits and execution settings. |
+| `InferenceRetryPolicy` | Retry classification and backoff rules selected by `InferenceExecution`. |
+| `OAuthCredential` / `BackendCredential` | Private DefraDB Documents holding provider tokens or API keys under ACP. |
+
+### Supported provider kinds (`BackendProviderKind`)
+
+| Category | Provider kinds |
+| --- | --- |
+| Subscription OAuth | `ChatGptCodex`, `ClaudeCliSubscription`, `XaiGrokOAuth` |
+| API key / OpenAI-compatible | `OpenAiCompatible` (`responses` or `chat_completions`), `Vllm`, `OpenRouter`, `AnthropicApiKey` |
+| Enterprise Claude platforms | `ClaudeBedrock`, `ClaudeVertex`, `ClaudeFoundry`, `ClaudeAnthropicAws`, `ClaudeMantle`, `ClaudeGoogleCloud`, `ClaudeGateway` |
+
+### Authentication modes (`BackendAuth`)
+
+| `auth.kind` | Behavior |
+| --- | --- |
+| `unauthenticated` | Local model servers requiring no credentials (such as Ollama, llama.cpp, or vLLM). |
+| `api_key` / `credential` | Operator-supplied key stored in a private `BackendCredential` Document. |
+| `environment` | Reads an API key from a host environment variable; fails if missing or blank. |
+| `node_oauth` | Resolves one `OAuthCredential` owned by the Node DID (`account_ref` selects a specific account). |
+| `node_oauth_pool` | Rotates every call across all enabled `OAuthCredential` rows for that provider. |
+| `aws_credentials` / `google_credentials` | Cloud credentials stored under ACP for AWS or Google Claude platforms. |
+
+## Boundaries and invariants
+
+- **Native provider clients only.** Gents implements provider types and wire codecs directly in `gents-loop`, `gents-claude`, and `gents-inference`.
+- **Single OAuth resolver.** All OAuth credential selections pass through the `gents-inference` resolver (`oauth_credential_picks_go_through_the_resolver`). Missing or invalid credentials never fall back to unauthenticated calls.
+- **No secret writes by self-configuration.** An Agent's self-configuration patch can preserve existing API keys or cloud credentials on a backend, never write or read raw secrets.
+- **Explicit model selection.** Model discovery refreshes advertise available models without rewriting an `InferenceProfile`'s explicit `model_name`.
+- **Formal models.** Admission, account rotation (`AccountRotation`), usage reads, and inference recovery are modeled in `crates/gents/proofs/Proofs/Inference/`.
+
+## How it works
+
+```text
+Agent ---> InferenceProfile (model_name, reasoning_effort, limits)
+                  |
+                  v
+          InferenceBackend (provider_kind, endpoint, max_concurrent)
+                  |
+        +---------+---------+
+        v                   v
+  BackendCredential    OAuth Resolver (node_oauth / node_oauth_pool)
+                            |
+                            v
+                 Enabled OAuthCredential rows
+```
+
+### Managing multiple accounts per provider
+
+Sign in to one or more subscription accounts on a Node using `gents accounts login`:
+
+```sh
+gents accounts login codex --label work
+gents accounts login claude --label personal
+gents accounts login grok
+gents accounts login claude-gateway https://claude-gateway.example.com
+```
+
+On headless hosts without a local browser, pass `--device-auth` for ChatGPT (`codex`) or `--manual` for Claude (`claude`).
+
+Inspect, rename, probe, disable, or remove stored accounts:
+
+```sh
+gents accounts list
+gents accounts probe codex
+gents accounts label work primary-work
+gents accounts disable personal
+gents accounts remove personal --yes
+```
+
+Switch an `InferenceProfile` to another account with `gents config profile set-account`, or configure a `node_oauth_pool` backend with `gents config backend pool` so calls rotate across enabled accounts automatically. When a Goal pauses on a provider usage limit, `gents automation goal resume-on` moves its profile to another account and resumes execution in one command.
+
+## Related reference
+
+- [`gents accounts`](../reference/cli/accounts.md) — login, probe, list, label, disable, and remove accounts.
+- [`gents config backend`](../reference/cli/config.md#gents-config-backend) and [`gents config profile`](../reference/cli/config.md#gents-config-profile).
+- [`InferenceBackend`](../reference/config/inference_backend_metadata.md), [`InferenceProfile`](../reference/config/inference_profile.md), [`InferenceSampling`](../reference/config/inference_sampling.md), [`InferenceExecution`](../reference/config/inference_execution.md), and [`InferenceRetryPolicy`](../reference/config/inference_retry_policy.md).

@@ -1,0 +1,140 @@
+---
+sidebar_position: 3
+title: First run
+description: Set up a Node, connect a model provider, and verify readiness on desktop or headless CLI.
+---
+
+# First run
+
+First-run setup initializes a Node, configures host access limits, installs core starter Packs, and connects a model provider.
+
+## Desktop setup
+
+Open **Gents**. Setup runs four steps in order.
+
+### 1. Let's get set up
+
+Choose where the Node runs.
+
+#### Local node
+
+**Local node** creates a Node that runs in the background on this host.
+
+- **Node name**: local display label for the Node. Its identity and database live in `~/.gents`. Click the portrait to generate a new avatar.
+- **Tool ceiling**: maximum host access any Agent on this Node may use. Individual Agents can use less access, never more.
+  - **Read / write** (default): read and modify files, and run host commands as your OS user. The tool root is not a sandbox.
+  - **Read only**: read files and run restricted read-only commands.
+  - **Metatools only**: no host file or command access. Configuration tools and enabled remote tools remain available.
+- **Tool root**: working folder for host tools. Defaults to your home directory. Not used with **Metatools only**.
+
+If `~/.gents` already exists, setup continues that Node instead of creating a second one. The screen displays *Found an existing Gents home*.
+
+If `~/.gents` was created by an incompatible pre-1.0 release, setup refuses to open it and leaves its data untouched. Choose **Back up** or **Delete** to start a fresh home.
+
+#### Remote connect
+
+**Remote connect** pairs this client with an existing Node on another host.
+
+1. Enter the Node's status URL (for example `https://gents.example.net:8787`).
+2. Select **Request access**.
+3. Approve the enrollment request on the target Node before the request expires.
+4. Select **Continue** when the screen displays *Connected to your node*.
+
+Remote connect skips steps 2 and 3.
+
+Select **Next** to create or continue the local Node.
+
+### 2. Starting Gents
+
+Setup starts the Node and completes three stages: **Start local node**, **Load saved connections**, and **Start secure client**. When finished, the screen shows *Gents is ready* with the Node DID and data folder.
+
+On macOS, allow the background service when prompted:
+
+1. Open **System Settings › General › Login Items & Extensions › Allow in the Background**.
+2. Enable **Gents**.
+
+Startup resumes automatically once allowed. If a stage fails, the screen displays *Startup paused* with the error and log path (see [Get help](./get-help.mdx#logs)).
+
+### 3. Choose an inference provider
+
+Connect a model provider and select a default model. The Node stores provider sign-ins and backend Documents.
+
+| Provider | Connection methods |
+| --- | --- |
+| OpenAI | ChatGPT sign-in (OAuth), or an OpenAI API key |
+| Anthropic | Claude sign-in (Claude Pro or Max), or an Anthropic API key |
+| Grok | Grok sign-in (SuperGrok or eligible X Premium+), or an xAI API key |
+| Local | OpenAI-compatible server (Ollama, llama.cpp, vLLM), default endpoint `http://127.0.0.1:11434/v1`, optional API key |
+| OpenRouter | OpenRouter API key |
+
+1. Select a provider and a **Connection method**.
+2. Complete authentication:
+   - For OAuth sign-in, finish the login flow in your browser.
+   - For an API key, enter the **API key** and verify the **Endpoint**.
+3. Select **Connect and find models** (or **Find models** after OAuth sign-in).
+4. Pick a model under **Choose a model**. If model discovery is unavailable, enter the exact model ID under **Manual model identifier** and select **Load model defaults**.
+5. Review **Model defaults** and **Advanced settings** (reasoning effort, context window, max output tokens, concurrent requests).
+6. Select **Save and start chatting**.
+
+### 4. Start chatting
+
+Setup opens a Session with **The Engineer**, the Node's default configuration Agent. Tell The Engineer what you need to configure Agents, tools, Desktop Pages, schedules, and Packs.
+
+Setup enables **Keep running after quit** under **Local server** settings. The Node continues running after you close the window and starts at login. Select **Stop Node** in the menu bar or tray menu to stop the Node.
+
+If you quit before choosing a provider, the next launch resumes at **Choose an inference provider**.
+
+## Headless CLI setup
+
+Run `gents` in a terminal to initialize a headless Node interactively:
+
+```sh
+gents
+```
+
+Interactive setup prompts for:
+
+1. The Node home directory (`~/.gents` by default).
+2. The working folder for host tools.
+3. A model provider, model ID, reasoning effort, temperature, and top-p.
+
+Interactive CLI setup names the local Node `default` and installs the core starter Packs automatically.
+
+Verify Node readiness from any terminal:
+
+```sh
+gents status
+```
+
+To manage the Node as a per-user background service (launchd on macOS, systemd on Linux):
+
+```sh
+gents runtime service install
+gents runtime service start --enable
+gents runtime service status
+```
+
+To run the Node in the foreground instead:
+
+```sh
+gents runtime server --home ~/.gents
+```
+
+## Core starter Packs
+
+Setup installs six starter Packs for The Engineer (inspect them with `gents config pack starter`):
+
+| Pack coordinate | Plugins | Purpose |
+| --- | --- | --- |
+| `gents/pack_builder` | — | Skills for building and publishing Packs. |
+| `gents/web` | `web_search`, `web_fetch`, `web_crawl`, `browser_exec` | Search, fetch, and crawl web pages. |
+| `gents/dynamic_workflows` | `workflow` | Coordinate multi-Agent workflows on one job. |
+| `gents/charts` | `charts` | Render charts on Desktop Pages. |
+| `gents/data_tables` | `data_tables` | Render data tables on Desktop Pages. |
+| `gents/script` | `script` | Run short scripts over the Agent's own tools. |
+
+## Next steps
+
+- Read [Nodes, Agents, and Sessions](./components/nodes-agents-sessions.mdx) for canonical concepts.
+- Read [System Architecture](./components/architecture.mdx) for how the runtime, DefraDB, and ACP fit together.
+- Browse the [CLI reference](./reference/cli/index.md) for non-interactive commands.

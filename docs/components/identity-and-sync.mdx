@@ -1,0 +1,90 @@
+---
+sidebar_position: 3
+title: Identity, ACP, and Sync
+description: DID actors, parent-scoped DefraDB ACP, short-lived delegations, P2P enrollment, and Vera multi-device consensus.
+---
+
+# Identity, ACP, and Sync
+
+## Purpose
+
+Gents uses DefraDB Access Control Policy (ACP) as the single authorization layer. Every read, write, enrollment, and replication decision evaluates cryptographic DID identities against ACP policy generated from Lean models.
+
+## Core objects and state
+
+### Actor DIDs
+
+Every DefraDB transaction executes as exactly one actor DID:
+
+| Actor | Key custody | Owns |
+| --- | --- | --- |
+| **User** | Held on the client (login keychain, Secure Enclave, or file key) | User configuration, Node administration, Pack installs, Agent creation, and device enrollment. |
+| **Node** | Held by the runtime (`init.json` + keychain/file store key) | Operational Documents not caused by an Agent, peer admission, and P2P sync state. |
+| **Agent** | Managed by the Node runtime | Sessions, Requests, Tool Calls, memory Documents, and outputs it creates. |
+
+### Identity and sync Documents
+
+| Document / Resource | Purpose |
+| --- | --- |
+| `nodes` (`Node`) | Root ACP resource with `administrator`, `runtime_reader`, `agent_manager`, and `transport_publisher` relations. |
+| `device_groups` | Account-owned Vera device membership group (`member` relation). |
+| `NetworkEnrollmentRequest` / `Decision` / `Grant` | Authenticated enrollment exchange between a client or peer and a Node. |
+| `PeerPairingDesired` / `PeerPairingApplied` | Authoritative P2P replication routes reconciled from enrollment approvals. |
+| `PeerRegistry` | Informational peer discovery metadata. Cannot authorize enrollment or routes. |
+
+## Boundaries and invariants
+
+- **ACP is the sole authorization owner.** No parallel Rust ACL bypasses DefraDB ACP. Policy YAML (`agent_ownership_policy_v2.yaml`, `mailbox_policy.yaml`, `client_journal_policy.yaml`, `tool_file_change_policy.yaml`) is generated from `crates/gents/proofs/Proofs/Store/Identity/`.
+- **Permissions flow down `parent`.** Resources inherit access along `Node -> Agent -> AgentSession -> child Documents`. Granting access writes a relationship; revoking access deletes that relationship.
+- **Whole-document authorization.** ACP authorizes entire Documents. Fields with distinct writers live in separate Documents (for example `DefaultAgentSelection` separates default-Agent selection from `Node` administration).
+- **Short-lived native delegations.** Clients never export the User's private key to a remote Node. Clients sign short-lived delegations over HTTP; runtime access and revocation remain ACP operations.
+- **Conflict rebuild rule.** User-signed transactions that can conflict with concurrent writes use `transact_signed_conflict_rebuild`, which re-reads inputs and rebuilds only after a confirmed abort (Lean `clientSignedWriteMayRetry`).
+
+## How it works
+
+### Authenticated enrollment and P2P replication
+
+```text
+Joining Client / Peer                    Target Node (Operator)
+        |                                         |
+        | 1. Signed enrollment request            |
+        +---------------------------------------->|
+        |                                         | 2. gents runtime p2p enrollment pending
+        |                                         | 3. approve --lease-seconds <N> (or deny)
+        | 4. Bounded lease & ACP grant            |
+        |<----------------------------------------+
+        |                                         |
+        | 5. PINC P2P sync (reconciled pairings)  |
+        |<=======================================>|
+```
+
+1. A peer or remote client submits a signed enrollment request naming its DID and requested scope template (`gents runtime p2p templates list`).
+2. The Node operator inspects pending requests with `gents runtime p2p enrollment pending`.
+3. The operator runs `gents runtime p2p enrollment approve <request-id>` (default lease `2592000` seconds) or `deny <request-id>`.
+4. The enrollment reconciler materializes `PeerPairingDesired` and applies live PINC replicators (`PeerPairingApplied`).
+5. Revoking access (`gents runtime p2p enrollment revoke <request-id>`) withdraws the route on the next reconcile.
+
+Low-level `gents runtime p2p admin` commands mutate live connections only for diagnostics or break-glass repair; authenticated enrollment remains the sole durable route authority.
+
+### Vera consensus and multi-device homes
+
+Release builds include the `vera` feature for certified device groups and shared multi-device homes:
+
+- **Device group transport admission:** Initialize a Vera home with `--document-acp vera --create-transport-group`, then start the Node with `gents runtime server --transport-account <client-DID>`. The runtime verifies certified device-group membership before publishing peer records. Manage device membership with `gents runtime p2p enrollment admit-device <group> <device>` and `remove-device <group> <device>`.
+- **Shared home active/backup failover:** Shared Vera homes list each paired device's key, address, and role (`active` or `backup`). Pairing seals the deployment export to the joining device's one-time X25519 and ML-KEM-768 keys. On graceful shutdown or sleep, the active device hands off its term certificate to the most caught-up backup.
+- **NAT traversal and relays:** Pass `--reach-me-at <IP:PORT>` (or set `reach_me_at` in `network.json`) to advertise a forwarded address. Run an always-on device with `--always-on <IP:PORT>` (fixed UDP port) to relay topic messages and sessions for the account's other devices.
+- **Surviving backup recovery:** If the active device is permanently lost, recover on a surviving backup using the account key:
+
+```sh
+gents runtime p2p recover-device \
+  --graphql http://<backup-host>:9191/api/v0/graphql \
+  --expected-genesis <genesis-hex> \
+  --expected-holder <backup-transport-key-hex> \
+  --confirm-data-loss
+```
+
+## Related reference
+
+- [`gents runtime p2p`](../reference/cli/runtime.md#gents-runtime-p2p) — status, peers, enrollment, pairings, network registry, templates, and device recovery.
+- [`gents runtime server`](../reference/cli/runtime.md#gents-runtime-server) — P2P bind, public address, hub, and `--transport-account` options.
+- [`ProjectionAcpBinding` schema](../reference/config/projection_acp_binding.md) and [`Node` schema](../reference/config/node.md).

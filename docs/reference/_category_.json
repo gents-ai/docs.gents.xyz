@@ -1,8 +1,8 @@
 {
   "label": "Reference",
-  "position": 3,
+  "position": 6,
   "link": {
     "type": "generated-index",
-    "description":"All the toggles, options, and deep technical configs you'll ever need. Use the search bar and ye shall find."
+    "description": "Generated from the docs bundle that ships with the gents release: every CLI command and configuration schema."
   }
 }
