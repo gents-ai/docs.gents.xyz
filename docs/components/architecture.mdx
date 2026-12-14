@@ -1,0 +1,92 @@
+---
+sidebar_position: 2
+title: System Architecture
+description: Layered Rust core, embedded DefraDB store, owned completion loop, WASM Packs, and formal models.
+---
+
+# System Architecture
+
+## Purpose
+
+Gents separates core state, authorization, and turn execution from capabilities and user interfaces. The Rust core owns the completion loop and DefraDB state. Capabilities ship as WASM Plugins inside Packs. Clients are thin adapters over `gents-protocol::operations`.
+
+## Core objects and state
+
+Gents is organized into strictly layered Rust crates. Each layer imports only layers below it (enforced in CI by `crate_dependencies_follow_the_layers`).
+
+```text
++-------------------------------------------------------------------+
+| Clients & Hosts: gents-host, gents-service, gents-cli,            |
+|                  gents-shell, gents-desktop*, gents-client-host   |
++-------------------------------------------------------------------+
+| Root Composition: gents                                           |
++-------------------------------------------------------------------+
+| Observe (gents-observe)  |  Automation (gents-automation)         |
++-------------------------------------------------------------------+
+| Tool Calls (gents-toolcalls)  ->  Tools (gents-tools)             |
++-------------------------------------------------------------------+
+| Session & Hook Seam (gents-session)                               |
++-------------------------------------------------------------------+
+| Packs & WASM Runner (gents-pack)                                  |
++-------------------------------------------------------------------+
+| Inference (gents-inference)  |  P2P & Enrollment (gents-p2p)      |
++-------------------------------------------------------------------+
+| Configuration Documents (gents-documents)                         |
++-------------------------------------------------------------------+
+| Store, Transactions, DIDs, ACP (gents-store)                      |
++-------------------------------------------------------------------+
+| Vocabulary: gents-schemas, gents-protocol, gents-lean-vocab,      |
+|             gents-loop, gents-claude                              |
++-------------------------------------------------------------------+
+```
+
+### Layer ownership
+
+| Layer | Crates | Owns |
+| --- | --- | --- |
+| Vocabulary | `gents-schemas`, `gents-protocol`, `gents-lean-vocab`, `gents-loop`, `gents-claude` | GraphQL SDL, ACP policy YAML, operation contracts, Lean conformance decoders, turn loop, Claude wire codec. |
+| Store | `gents-store` | Embedded DefraDB access, transactions, DID identity, ACP enforcement. |
+| Documents | `gents-documents` | Desired-state configuration Documents and validation. |
+| Inference & P2P | `gents-inference`, `gents-p2p` | Provider backends, OAuth credential resolution, PINC P2P peers, enrollment, sync. |
+| Packs | `gents-pack` | Pack verification, installation, Afterburner WASI Plugin runner. |
+| Session | `gents-session` | Requests, Sessions, compaction, execution leases, lifecycle hook seam. |
+| Tools & Tool Calls | `gents-tools`, `gents-toolcalls` | Tool surfaces, Engineer self-config, tool-call lifecycle, background jobs. |
+| Automation & Observe | `gents-automation`, `gents-observe` | Triggers, Tasks, Callbacks, Goals, timelines, trace export. |
+| Root & Hosts | `gents`, `gents-host`, `gents-service` | Runtime composition, HTTP/GraphQL serving, native launchd/systemd supervision. |
+| Unlayered leaves | `gents-fs-runner`, `gents-core-packs`, `gents-memory-embed`, `gents-lean-contract` | Sandboxed filesystem runner, starter Pack archives, bundled multilingual embedder, Lean contract loader. |
+
+## Boundaries and invariants
+
+- **Single DefraDB write owner.** All production DefraDB reads and writes pass through `gents-store` (`ConfigAccess::write`, `ConfigAccess::transact_*`, `graphql_with_transaction_retry`). No crate bypasses `gents-store` with raw HTTP GraphQL or direct node handles.
+- **Explicit request context.** Identity, signing keys, active transactions, and traces pass as explicit function arguments. Thread-local and task-local ambient request context is banned.
+- **Owned completion loop.** Claimed Requests execute exclusively through `gents-loop`, the single provider-input boundary.
+- **Formal verification first.** Every state transition, authorization rule, and scheduling decision has a Lean 4 owner in `crates/gents/proofs/Proofs/`. Concurrent actor interleavings are model-checked in TLA+ (`crates/gents/proofs/tla/`).
+- **Zero-drift conformance.** Lean owners export conformance families (`make lean-regen`) into `gents-lean-vocab`. Exactly one production test replays each family against the real Rust implementation (`every_emitted_family_has_one_consumer_or_a_ledger_entry`).
+
+## How it works
+
+### Model-to-code contract
+
+1. **Lean 4 (`Proofs/`)** defines pure decision functions and proves invariants with zero `sorry`.
+2. **`make lean-regen`** generates Rust snapshot decoders (`gents-lean-vocab`), ACP policy YAML (`crates/gents-schemas/schemas/agent/`), and TLA+ decision tables (`tla/generated/LeanDecision_*.tla`).
+3. **TLA+ (`tla/`)** verifies concurrent interleavings with TLC using both passing configs and intentionally broken configs that must fail on the named property.
+4. **Rust tests** replay every Lean conformance family against real runtime owners (`BootedRuntime`, `SignedHome`, `ClaimedRequest`).
+
+### Runtime HTTP and observability surfaces
+
+When `gents runtime server` runs (default `127.0.0.1:9191`), `gents-host` serves:
+
+| Endpoint | Authorization | Purpose |
+| --- | --- | --- |
+| `/api/v0/graphql` | DID-signed bearer / DefraDB ACP | Document queries and mutations. |
+| `/status` | Runtime status route | Node readiness, identity, and connectivity snapshot (`gents status`). |
+| `/healthz` | Operator DID required | Liveness and store health check. |
+| `/metrics` | Operator DID on main API; optional dedicated `--metrics-addr` | Prometheus metrics exposition. |
+| `/mcp` | Opt-in (`--enable-mcp`) | Optional `defra_query` MCP endpoint (off by default). |
+
+## Related reference
+
+- [`gents runtime`](../reference/cli/runtime.md) — server, native service, provisioning, diagnostics, and reset.
+- [`gents status`](../reference/cli/status.md) — inspect local or remote Node readiness.
+- [`gents utils`](../reference/cli/utils.md) — datastore queries, request debugging, evals, and optimization.
+- [Configuration Overview](../reference/config/index.md) — all 30 configuration Document schemas.

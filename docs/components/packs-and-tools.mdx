@@ -1,0 +1,109 @@
+---
+sidebar_position: 5
+title: Packs, Plugins, and Tools
+description: Pack bundles, Afterburner WASI Plugins, manifold capability grants, resource budgets, MCP services, Skills, hooks, and background Tool Calls.
+---
+
+# Packs, Plugins, and Tools
+
+## Purpose
+
+Core Gents owns the completion loop and DefraDB state. Capabilities ship as **Packs** containing declarative Documents and sandboxed **WASM Plugins**. `gents-pack` verifies and runs Plugins; `gents-tools` builds the Agent's tool surface; `gents-toolcalls` manages foreground and background Tool Calls.
+
+## Core objects and state
+
+| Object | Document / File | Purpose |
+| --- | --- | --- |
+| **Pack** | `manifest.json` (`PackManifest`), `pack_config.json` (`PackConfig`), `assets` | Versioned archive (`.pack`) carrying schemas, Policies, Agents, Tasks, Triggers, Skills, Desktop Pages, and `.afb` Plugins. |
+| **Plugin** | `PackPlugin` + `.afb` artifact | Afterburner WASI binary invoked as a tool, job step, callback, or background actor. Stored by content digest (`<digest>.afb`). |
+| **Tools** | `Tools` | Per-context capability selection: `host`, `datastore`, `remote` (MCP), `agents`, `built_ins`, and `self_config`. |
+| **MCP service** | `ToolServiceRegistry` | HTTP(S) Model Context Protocol endpoint configuration. Discovered tools and health are runtime observations. |
+| **Skill** | `SkillDocument` | Reusable instruction module attached to an `AgentContext` (`skill_ids`). |
+| **Tool Call** | `AgentToolCall` | Durable record of one tool invocation, including `PluginExecutionReceipt` evidence and background job state. |
+
+### Plugin capability grants (`manifold`)
+
+A Plugin with no declared `manifold` runs sealed (`Manifold::sealed()`) with zero host access. Declared grants narrow under the Node's policy ceiling:
+
+| Grant | Scope | Enforcement |
+| --- | --- | --- |
+| `fs` | None, `ReadOnly`, or `ReadWrite` roots (or per-call `bind_dir`) | Enforced by WASI preopened directories. Node home access is refused. |
+| `net` | `OutboundHttp` host allow-list + optional `http_timeout_ms` | Served by the host HTTP bridge (max 16 requests/round, 256/call, 1 MiB body/response). Guests never receive raw sockets or `listen` grants. |
+| `env` | None, `AllowList`, or `Full` | Only approved environment keys pass into the WASI instance. |
+| `child_process` | Boolean | Required for pack-owned native `service` helpers (`PluginService`). |
+| `data` | `PluginDataDeclaration` (`collections`, `ops`, `stamped`) | Bounded DefraDB operations with host-stamped provenance fields (`caller_did`, `session_id`, `request_doc_id`). |
+| `host_imports` | `host_call` or `run_script` | Controlled host suspension for caller-authorized tool calls (`host_call`) or script evaluation (`run_script`). |
+
+### Plugin resource budgets (`PluginBudget` and `PluginLimits`)
+
+Every Plugin invocation runs under host-enforced resource ceilings (`gents-protocol::plugin`):
+
+| Resource | Default | Maximum declared ceiling |
+| --- | --- | --- |
+| Guest memory (`memory_bytes` / `memory_mib`) | `64 MiB` | `4096 MiB` |
+| Wall-clock time (`wall_clock` / `wall_clock_secs`) | `5 s` (`60 s` boot allowance for interpreted artifacts) | `900 s` |
+| Stdout capture (`max_output_bytes` / `max_output_mib`) | `1 MiB` | `4 MiB` |
+| Host-serviced rounds (`max_rounds`) | `64` | `256` |
+| VM fuel (`fuel`) | Optional per-VM meter | Bounded by wall-clock ceiling across host imports |
+
+## Boundaries and invariants
+
+- **Host ceiling always wins.** An Agent's `Tools` Document cannot exceed the Node's `--tool-ceiling` (`meta-only`, `readonly`, `readwrite`) or `--bash-mode` (`off`, `workspace-write`, `unrestricted`).
+- **Missing groups expose nothing.** Omitting a group from `Tools` grants zero tools in that group. `hidden_tool_names` hides tool definitions from prompt context (callable via `script`) and never grants capabilities.
+- **Pure-data lifecycle hooks.** Hooks on the `gents-session` seam (`Hook<E>`) declare reads from the event alone, receive rows in one round, and return `Outcome::Refuse` or `Outcome::Proceed { value, effects }` as data. Hooks never hold a transaction handle and cannot prevent an interrupt, stop, or terminal transition.
+- **Bounded background Tool Calls.** Background Bash commands, remote service calls, sibling Agent sessions, and Plugin jobs share one per-Request slot limit (`max_background_tool_calls`, default and ceiling `8`).
+- **Formal models.** Pack resolution, core Packs, Plugin wiring, grants, tool policy, and background Tool Calls are modeled in `crates/gents/proofs/Proofs/Pack/`, `Proofs/Tools/`, and `Proofs/ToolCalls/`.
+
+## How it works
+
+### Pack authoring and installation flow
+
+Core Packs live in [gents-ai/packs](https://github.com/gents-ai/packs); The Engineer's persona Pack lives in [gents-ai/engineer](https://github.com/gents-ai/engineer).
+
+```text
+Pack Source (manifest.json, pack_config.json, plugins/*.afb)
+        |
+        v  gents config pack build / check / test
+   Verified .pack archive (content digests + gents_version)
+        |
+        v  gents config pack install -> approve -> wire
+   Node DefraDB Store + digest-addressed .afb cache
+        |
+        v  Tool Call -> Afterburner WASI Runner (Manifold + PluginBudget)
+   PluginExecutionReceipt + Tool Result
+```
+
+Common Pack commands:
+
+```sh
+gents config pack starter                       # list core starter Packs
+gents config pack search <query>                # search the Pack registry
+gents config pack install <pack>                # fetch, verify, and install
+gents config pack approve <pack>                # approve declared capabilities
+gents config pack wire <pack> --agent <did>     # attach Pack tools to an Agent
+gents config pack new <name>                    # scaffold a new Pack
+gents config pack build <dir>                   # build a .pack archive
+gents config pack check <dir>                   # validate manifest and schemas
+```
+
+Register and probe an MCP service:
+
+```sh
+gents config mcp register --service-id docs --endpoint-url https://mcp.example.com
+gents config mcp probe docs
+```
+
+Inspect or control running Plugin jobs:
+
+```sh
+gents automation job list
+gents automation job watch <selector>
+gents automation job stop <selector>
+```
+
+## Related reference
+
+- [`gents config pack`](../reference/cli/config.md#gents-config-pack) — build, verify, install, approve, wire, publish, and test Packs and Plugins.
+- [`gents config tools`](../reference/cli/config.md#gents-config-tools), [`gents config mcp`](../reference/cli/config.md#gents-config-mcp), and [`gents config skill`](../reference/cli/config.md#gents-config-skill).
+- [`gents automation job`](../reference/cli/automation.md#gents-automation-job) — inspect, watch, pause, stop, and promote Plugin jobs.
+- [`PackManifest`](../reference/config/pack_manifest.md), [`PackConfig`](../reference/config/pack_config.md), [`Tools`](../reference/config/tools.md), [`ToolServiceRegistry`](../reference/config/tool_service_registry.md), and [`SkillDocument`](../reference/config/skill.md).

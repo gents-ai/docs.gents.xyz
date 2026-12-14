@@ -32,7 +32,7 @@ export default function Home(): ReactNode {
   return (
     <Layout
       title={`${siteConfig.title} documentation`}
-      description="Gents is a desktop app for running your own AI agents. A node runs in the background on your machine and keeps its agents, configuration, sessions, and work as documents in a local, replicated database.">
+      description="Gents is a local-first runtime and desktop app for AI Agents. A Node runs on your host and stores all Agents, configuration, Sessions, and Requests as Documents in an embedded DefraDB database.">
       <HomepageHeader />
       <main>
         <HomepageFeatures />

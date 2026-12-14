@@ -1,0 +1,97 @@
+---
+sidebar_position: 6
+title: Automation
+description: Document-reconciled Tasks, Schedules, EventSources, Triggers, Callbacks, Goals, and the Mailbox.
+---
+
+# Automation
+
+## Purpose
+
+`gents-automation` turns desired-state Documents into scheduled work, event-driven reactions, durable multi-turn Goals, and human-attention escalations. Every automation rule lives in DefraDB and reconciles automatically when the Node runs.
+
+## Core objects and state
+
+| Document | Purpose |
+| --- | --- |
+| `Task` | Reusable work definition: either an Agent prompt (`agent_did` + `prompt_template`, optional `before`/`after_success`/`after_failure`/`finally` host hooks) or a direct host `command` (`argv`, no Agent turn). |
+| `Schedule` | Shared cadence (`kind: "interval"` in seconds, or `kind: "cron"` with `expression`, `timezone`, and `missed_run_policy`). |
+| `EventSource` | Reusable DefraDB collection watcher (`source_collection`, `event_kind`, optional `filter`, `correlation_field`, and `group`). |
+| `Trigger` | Connects one `Schedule` or `EventSource` to one `Task`. Configures `concurrency`, `session_id_template`, and `max_fires_per_hour`. |
+| `Callback` / `CallbackBinding` / `CallbackModule` | Event-driven handler (`built_in`, WASM `module`, or Pack `plugin`) bound to an `EventSource` and `Agent`. |
+| `Goal` | Durable multi-turn objective attached to an `AgentSession`, with status (`active`, `paused`, `blocked`, `complete`), token budget, and operator stop policy. |
+| `MailboxItem` | Human-attention item raised when an Agent or automation needs review or a signed reply. |
+
+### Trigger concurrency modes (`ConcurrencyMode`)
+
+| Mode | Behavior |
+| --- | --- |
+| `parallel` | Admit every fire concurrently (default when unset). |
+| `serial` | Admit one active Request at a time; skip overlapping fires. |
+| `latest_only` | Keep only the most recent pending fire when busy. |
+| `queued_serial` | Persist every fire and admit one Request at a time in source order. |
+
+### Goal stop policies (`--on-blocked`)
+
+Operators control how a Goal responds to blocked reports and resource caps via `gents automation goal policy`:
+
+| Policy | Behavior |
+| --- | --- |
+| `stop-first` | One blocked report pauses the Goal (default). |
+| `confirm-once` | First blocked report gets one confirmation turn; a second pauses the Goal. |
+| `keep-trying` | Records reports and continues until turns stop making progress or a ceiling is hit. |
+
+## Boundaries and invariants
+
+- **No separate task-run lifecycle.** When a Trigger fires an Agent Task, the trigger engine renders the template and enqueues an ordinary `AgentRequest`. Execution and terminal state belong exclusively to `RequestLifecycleState`.
+- **Operator-only Goal ceilings.** A Goal's Agent cannot alter its stop policy, `--token-ceiling`, or `--turn-ceiling`. Only the Node operator sets them through `gents automation goal policy`.
+- **Rolling fire budget.** A Trigger that exceeds `max_fires_per_hour` disables itself and records the reason (`Triggers.FireBudget`).
+- **Deterministic durable-goal sessions.** Running a durable-goal Task (`goal_objective_template`) requires a stable `--session-id` invocation key so retries map deterministically to the same Session.
+- **Formal models.** Triggers, event delivery, Callbacks, Goals, and the Mailbox are modeled in `crates/gents/proofs/Proofs/Automation/`.
+
+## How it works
+
+```text
+Schedule (interval/cron)  ----+
+                              +--> Trigger (concurrency, fire budget)
+EventSource (DefraDB row) ----+         |
+                                        +--> Agent Task ---> AgentRequest (owned loop)
+                                        |
+                                        +--> Command Task -> Host argv (no model turn)
+
+EventSource ---> CallbackBinding ---> Callback (built_in / module / plugin)
+```
+
+### Common automation commands
+
+Inspect and run configured Tasks on demand:
+
+```sh
+gents automation task list
+gents automation task show host-check
+gents automation task run host-check --args '{"scope":"host"}' --wait
+```
+
+Start, constrain, and resume a durable Goal:
+
+```sh
+gents automation goal start --session <session-id> --objective "Audit open PRs" --token-budget 200000
+gents automation goal policy --session <session-id> --on-blocked confirm-once --turn-ceiling 20
+gents automation goal set --session <session-id> --auto-resume on
+gents automation goal resume-on --session <session-id> --from <request-id> <account>
+```
+
+Inspect Schedules, Triggers, and Mailbox items:
+
+```sh
+gents config schedule list
+gents config trigger explain <trigger-id>
+gents automation mailbox list
+gents automation mailbox reply <doc-id>
+```
+
+## Related reference
+
+- [`gents automation`](../reference/cli/automation.md) — `goal`, `task`, `job`, and `mailbox` commands.
+- [`gents config trigger`](../reference/cli/config.md#gents-config-trigger) and [`gents config schedule`](../reference/cli/config.md#gents-config-schedule).
+- [`Task`](../reference/config/task.md), [`Schedule`](../reference/config/schedule.md), [`EventSource`](../reference/config/event_source.md), [`Trigger`](../reference/config/trigger.md), [`Callback`](../reference/config/callback.md), [`CallbackBinding`](../reference/config/callback_binding.md), and [`CallbackModule`](../reference/config/callback_module.md).

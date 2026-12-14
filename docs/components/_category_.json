@@ -1,0 +1,8 @@
+{
+  "label": "Architecture & Components",
+  "position": 5,
+  "link": {
+    "type": "generated-index",
+    "description": "Core Gents components: ownership, state, invariants, and data flows."
+  }
+}

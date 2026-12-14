@@ -1,0 +1,78 @@
+---
+sidebar_position: 1
+title: Nodes, Agents, and Sessions
+description: Canonical Gents objects, how they nest, and how requests move through a Session.
+---
+
+# Nodes, Agents, and Sessions
+
+## Purpose
+
+This page defines the primary runtime objects in Gents: **Node**, **Agent**, **Session**, **Request**, and **Fleet**. Every other component in Gents builds on these objects and their ownership hierarchy.
+
+## Core objects and state
+
+| Object | Document | Owner | Responsibility |
+| --- | --- | --- | --- |
+| **Node** | `Node` | User (`administrator`) | One Gents installation with its own DID, home directory, runtime process, and embedded DefraDB database. |
+| **Agent** | `Agent` | Node / User (`manage_agents`) | A reusable role on a Node. Selects an `AgentContext`, a `Tools` set, and an `InferenceProfile`. |
+| **The Engineer** | `Agent` | Node default | The Node's built-in configuration Agent. Configures Agents, tools, Desktop Pages, schedules, and Packs within Node limits. |
+| **Session** | `AgentSession` | Agent DID | A durable conversation with one Agent. Stores messages, compaction entries, and optional `Goal` state. |
+| **Request** | `AgentRequest` | Agent DID | One unit of work queued into a Session. Its state is `lifecycle_state` (`RequestLifecycleState`). |
+| **Tool Call** | `AgentToolCall` | Agent DID | One tool invocation inside a Request, foreground or background. |
+| **Fleet** | `PeerRegistry`, pairings | User / Node | The set of Nodes a client manages or pairs with. Agent names and DIDs belong to one Node. |
+
+### Request lifecycle states
+
+`RequestLifecycleState` (`gents-protocol`) is the single source of truth for Request progress:
+
+| State | Terminal | Meaning |
+| --- | --- | --- |
+| `workspaceBindingPending` | No | Waiting for an isolated workspace binding before admission. |
+| `pending` | No | Enqueued and claimable by the Agent's worker loop. |
+| `claimed` | No | Claimed by a worker before provider execution begins. |
+| `processing` | No | Actively running provider turns and tool calls. |
+| `waitingForBackend` | No | Parked waiting for inference backend capacity. |
+| `resumingBackend` | No | Re-admitting after backend capacity becomes available. |
+| `completed` | Yes | Finished normally with a response. |
+| `failed` | Yes | Terminated by an unrecoverable error. |
+| `superseded` | Yes | Replaced before completion. |
+| `dead` | Yes | Abandoned after lease expiry or fatal crash recovery. |
+| `interrupted` | Yes | Stopped explicitly by an interrupt or cancellation. |
+
+## Boundaries and invariants
+
+- **One session document.** `AgentSession` is the sole Session document. Starting another Agent creates an ordinary Session with provenance fields, not a privileged Agent type or a second Node.
+- **Configuration does not bypass limits.** The Engineer modifies configuration Documents through ACP-authorized writes. It cannot exceed the Node's `--tool-ceiling` or DefraDB ACP rules.
+- **Single-head execution per Session.** An unsettled Request (`claimed`, `processing`, `waitingForBackend`, `resumingBackend`) holds the Session head. Subsequent Requests queue behind it unless explicitly steered (`--steer`).
+- **Crate and model owners.** `gents-protocol` defines `RequestLifecycleState`. `gents-session` owns Requests, Sessions, and execution leases. Lean models live in `crates/gents/proofs/Proofs/Session/`.
+
+## How it works
+
+```text
+User / Client / Trigger
+        |
+        v  enqueue AgentRequest (pending)
+   [ AgentSession ]  <-- owned by Agent DID under Node DID
+        |
+        v  claim_with_identity (claimed -> processing)
+  [ Completion Loop ] --> InferenceProvider (model turn)
+        |
+        +--> AgentToolCall (host, datastore, MCP, or WASM Plugin)
+        |
+        v  terminal state (completed / failed / interrupted / dead)
+   DefraDB Store
+```
+
+1. A client, Trigger, or sibling Agent creates an `AgentRequest` in `pending` state on an `AgentSession`.
+2. The Node's worker loop claims the Request (`claimed`) and enters `processing`.
+3. The completion loop builds provider input from the Session transcript, `AgentContext`, and `Tools`.
+4. The loop executes model turns and records each `AgentToolCall` in DefraDB.
+5. The Request reaches a terminal state (`completed`, `failed`, `interrupted`, `superseded`, or `dead`).
+
+## Related reference
+
+- [`gents sessions`](../reference/cli/sessions.md) — list, inspect, fork, and reindex Sessions.
+- [`gents config agent`](../reference/cli/config.md#gents-config-agent) — create, inspect, and configure Agents.
+- [`Node` schema](../reference/config/node.md) and [`Agent` schema](../reference/config/agent.md).
+- [`DefaultAgentSelection` schema](../reference/config/default_agent_selection.md).

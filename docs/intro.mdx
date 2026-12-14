@@ -8,18 +8,21 @@ import {ReleaseLink} from '@site/src/components/GentsRelease';
 
 # Gents
 
-Gents is a desktop app for running your own AI agents. A node runs in the
-background on your machine and keeps its agents, configuration, sessions, and
-work as documents in a local, replicated database.
+Gents is a local-first runtime and desktop app for AI Agents. A Node runs on your host and stores all Agents, configuration, Sessions, and Requests as Documents in an embedded DefraDB database.
 
-These docs describe Gents <ReleaseLink />.
+This documentation covers Gents <ReleaseLink />.
 
-1. [Install](./install.mdx) the desktop app, or the `gents` CLI on a server.
-2. Go through [first run](./first-run.mdx): create a node and connect a model
-   provider.
-3. Read [Nodes, agents, and sessions](./nodes-and-agents.mdx) for the terms the
-   app uses.
+## Start here
 
-[Get help](./get-help.mdx) explains where to report problems and how to find
-logs. The [Reference](./reference/cli/index.md) section is generated from the
-release: every CLI command and configuration schema.
+1. [Install](./install.mdx) the desktop app, the `gents` CLI archive, or the container image.
+2. Complete [First run](./first-run.mdx) to initialize a Node and connect a model provider.
+3. Read [Nodes, Agents, and Sessions](./components/nodes-agents-sessions.mdx) to learn the canonical terms.
+
+## Explore the documentation
+
+| Section | Contents |
+| --- | --- |
+| [Architecture & Components](./components/architecture.mdx) | Layered Rust core, DefraDB store, ACP identity, Inference, Packs, Automation, and Clients. |
+| [CLI Reference](./reference/cli/index.md) | Every `gents` command and flag, generated from the release docs bundle. |
+| [Configuration Reference](./reference/config/index.md) | Every configuration Document schema, generated from the release docs bundle. |
+| [Get help](./get-help.mdx) | Bug reports, diagnostic commands, and log locations on macOS and Linux. |

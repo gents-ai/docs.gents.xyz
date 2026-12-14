@@ -1,48 +1,68 @@
 ---
-sidebar_position: 5
+sidebar_position: 4
 title: Get help
-description: Where to report problems with Gents and how to find its logs.
+description: Report problems, run runtime diagnostics, and locate logs on macOS and Linux.
 ---
 
 # Get help
 
 ## Report a problem
 
-Report problems and questions as
-[GitHub issues](https://github.com/gents-ai/gents/issues). Include:
+Report bugs and questions on [GitHub issues](https://github.com/gents-ai/gents/issues).
 
-- your operating system and its version;
-- the Gents version (the CLI prints it with `gents version`);
-- the step that failed, and the exact error text.
+Include these details in every report:
 
-Never include credentials, API keys, or sign-in callback URLs.
+- Operating system and version.
+- Gents version (run `gents runtime version`).
+- The exact command or UI step that failed.
+- The exact error text.
+
+Never include credentials, API keys, OAuth tokens, or sign-in callback URLs.
+
+## Run diagnostics
+
+Check local configuration and Node health with `gents runtime diagnose`:
+
+```sh
+gents runtime diagnose
+```
+
+To check a non-default home or a specific GraphQL endpoint:
+
+```sh
+gents runtime diagnose --home /path/to/home
+gents runtime diagnose --graphql http://127.0.0.1:9191/api/v0/graphql
+```
+
+To check P2P connectivity and peer health:
+
+```sh
+gents runtime p2p diagnose
+```
 
 ## Logs
 
-When startup fails, the app shows where its logs are. The same hint is in the
-**Local server** section of the node's settings, under **Native logs**. It
-also names the file that holds runtime startup errors,
-`logs/runtime-errors.log` in the app's data folder.
+When startup fails, the desktop app shows its log location. The same path appears in **Local server › Native logs** in Node settings. Runtime startup errors also write to `logs/runtime-errors.log` inside the app data folder.
 
 ### macOS
 
-Open Console.app and filter by subsystem `ai.gents`, or run:
+Open **Console.app** and filter by subsystem `ai.gents`, or run:
 
 ```sh
 /usr/bin/log show --last 1h --predicate 'subsystem == "ai.gents"'
 ```
 
-Use the full path: zsh has a `log` builtin that hides `/usr/bin/log`.
+Use the full `/usr/bin/log` path because zsh defines a built-in `log` command.
 
 ### Linux
 
-The desktop app and the node log to the systemd journal:
+Read both desktop and runtime logs from the systemd user journal:
 
 ```sh
 journalctl --user --since '1 hour ago' SYSLOG_IDENTIFIER=gents-desktop SYSLOG_IDENTIFIER=gents-runtime
 ```
 
-For the background node's service alone:
+Read only the background Node service logs:
 
 ```sh
 journalctl --user -u gents-runtime.service

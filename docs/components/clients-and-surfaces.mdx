@@ -1,0 +1,119 @@
+---
+sidebar_position: 7
+title: Clients and Surfaces
+description: Thin-adapter clients, CLI, terminal UI, Desktop app, Desktop Pages, Voice profiles, headless hosting, and import/export.
+---
+
+# Clients and Surfaces
+
+## Purpose
+
+Gents separates client presentation from runtime authority. Operation contracts live in `gents-protocol::operations`, and handlers execute on the Node. Every client—desktop app, terminal UI, CLI, Desktop Page, or voice session—acts as an adapter over those contracts.
+
+## Core objects and state
+
+### Client and host surfaces
+
+| Component | Crate / App | Role |
+| --- | --- | --- |
+| **CLI** | `gents-cli` | Interactive setup, single-turn scripting (`-p`), session control, config, accounts, automation, P2P, and diagnostics. |
+| **Terminal UI** | `gents-shell` | Interactive terminal workspace opened by running `gents` directly. |
+| **Desktop app** | `apps/gents-desktop`, `gents-desktop*` | Tauri 2 desktop client for macOS (Apple Silicon) and Linux (x86_64), plus fleet management and Desktop Pages. |
+| **Client & media hosts** | `gents-client-host`, `gents-media-host` | Native local helpers for editor checkpoints and microphone/speaker audio I/O. |
+| **Native service supervisor** | `gents-service` | Installs and supervises the per-user Node service (launchd on macOS, systemd on Linux). |
+| **Desktop Pages** | `PageDocument` | Node-hosted ES module (`{id, name, register}`) and optional CSS rendered inside the desktop app. |
+| **Voice** | `VoiceProfile`, `VoiceDictionary` | Hands-free speech endpoints, turn-detection timings, phrase lists, corrections, and spoken rewrites. |
+
+### Desktop Pages (`PageDocument`)
+
+A `PageDocument` stores a custom UI page directly in DefraDB on the Node:
+
+- `module`: one plain ES module exporting `{id, name, register}` where `id` equals `page_id`.
+- `css`: optional stylesheet.
+- `data`: explicit allow-list of `DatastoreToolSurface` IDs and tool names (`UxDataSurface`). The host refuses any `(surface, tool)` call not declared in `data`.
+- `enabled`: single toggle controlling page availability.
+
+### Voice (`VoiceProfile` and `VoiceDictionary`)
+
+A `VoiceProfile` defines a hands-free conversation with one Agent:
+
+- `transcription`: OpenAI-style `/v1/audio/transcriptions` endpoint (`url`, `model`, optional vocabulary `prompt`).
+- `speech`: OpenAI-style `/v1/audio/speech` endpoint returning 16-bit mono PCM at `sample_rate`.
+- `turn`: turn-end timings (`echo_guard_millis` default `250`, `quick_pause_millis` default `800`, `pause_millis` default `1500`).
+- `dictionary_ids`: ordered list of `VoiceDictionary` Documents layered in sequence (`VoiceScript::resolve`).
+
+Layering rules for `VoiceDictionary`:
+
+- `say` strings override per key.
+- Phrase lists (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`, `sounds`) replace whole from the last dictionary that sets them.
+- `corrections` and `rewrites` append in order; `glossary` appends and replaces matching terms.
+
+## Boundaries and invariants
+
+- **Thin clients only.** Clients never re-implement validation, defaults, or authorization. Clients retain only their private journal (`client_journal_policy.yaml`), saved HTTP Node connections, and approved Packs.
+- **No overlapping voice control phrases.** After dictionary layering, any word shared across `yes`, `no`, `rest`, and `sounds` is rejected so a rest cue or non-speech sound can never answer a tool approval (`VoiceProfile.violations`).
+- **Explicit Desktop Page data surface.** A Desktop Page can invoke only the `(surface, tool)` pairs named in its `PageDocument.data`.
+- **Dedicated metrics isolation.** On the main Node listener, `/metrics` and `/healthz` require operator authorization. `--metrics-addr` exposes Prometheus `/metrics` separately; non-loopback addresses require `--metrics-auth-token-env`, and wildcard binds are refused.
+- **Formal models.** Client shell state, outbox sequencing, installation repair, and service lifecycle are modeled in `crates/gents/proofs/Proofs/Clients/`.
+
+## How it works
+
+```text
++---------------+  +---------------+  +------------------+
+|  Desktop App  |  |  gents-shell  |  |    gents CLI     |
+| (Pages,Voice) |  |     (TUI)     |  |  (-p, commands)  |
++-------+-------+  +-------+-------+  +--------+---------+
+        |                  |                   |
+        +------------------+-------------------+
+                           |  gents-protocol::operations
+                           |  (User-signed HTTP / GraphQL)
+                           v
+                  [ gents-host (Node) ]
+                           |
+                           v
+                [ Embedded DefraDB Store ]
+```
+
+### Headless hosting and service management
+
+Run a Node under the OS user service manager:
+
+```sh
+gents runtime service install --http-addr 127.0.0.1 --http-port 9191
+gents runtime service start --enable
+gents runtime service status
+```
+
+Network flags passed to `gents runtime service install` persist in `<HOME>/network.json`, which `gents runtime server` reads at startup. For container deployment, mount `/home/gents/.gents` and run `ghcr.io/gents-ai/gents` (see [Install](../install.mdx#container-image)).
+
+Run single-turn scripted prompts against a Node:
+
+```sh
+gents -p "Summarize open tasks"
+gents --continue <session-id> -p "Apply the fix"
+```
+
+### Importing history and exporting training datasets
+
+Import local environment configuration and conversation history from Claude Code, Codex CLI, Antigravity, or Grok CLI:
+
+```sh
+gents import preview
+gents import apply
+gents import sync
+gents import hook install
+```
+
+Export scrubbed native and imported Sessions as TRL/LoRA JSONL datasets:
+
+```sh
+gents export dataset --dry-run
+gents export dataset --only-verified --out dataset.jsonl --dataset-card README.md
+```
+
+## Related reference
+
+- [`gents` overview](../reference/cli/index.md) — top-level interactive, `--print`, `--continue`, and `--steer` options.
+- [`gents runtime service`](../reference/cli/runtime.md#gents-runtime-service) and [`gents runtime server`](../reference/cli/runtime.md#gents-runtime-server).
+- [`gents import`](../reference/cli/import.md) and [`gents export`](../reference/cli/export.md).
+- [`PageDocument`](../reference/config/page.md), [`VoiceProfile`](../reference/config/voice_profile.md), and [`VoiceDictionary`](../reference/config/voice_dictionary.md).

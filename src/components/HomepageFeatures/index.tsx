@@ -10,17 +10,17 @@ const ENTRIES: Entry[] = [
   {
     title: 'Install',
     to: '/docs/install',
-    description: 'The desktop app for macOS and Linux, or the gents CLI for a server.',
+    description: 'Desktop app for macOS and Linux, headless CLI archive, or container image.',
   },
   {
     title: 'First run',
     to: '/docs/first-run',
-    description: 'Create a node, choose what it may access, and connect a model provider.',
+    description: 'Initialize a Node, set host tool ceilings, and connect a model provider.',
   },
   {
-    title: 'Nodes, agents, and sessions',
-    to: '/docs/nodes-and-agents',
-    description: 'The terms the app uses, and how they fit together.',
+    title: 'Architecture & Components',
+    to: '/docs/components/architecture',
+    description: 'Layered Rust core, DefraDB ACP, Inference, WASM Packs, Automation, and Clients.',
   },
   {
     title: 'Reference',
@@ -35,9 +35,9 @@ export default function HomepageFeatures(): ReactNode {
     <section className={styles.features}>
       <div className="container">
         <p className={styles.lede}>
-          Gents is a desktop app for running your own AI agents. A node runs in the
-          background on your machine and keeps its agents, configuration, sessions,
-          and work as documents in a local, replicated database.
+          Gents is a local-first runtime and desktop app for AI Agents. A Node runs on
+          your host and stores all Agents, configuration, Sessions, and Requests as
+          Documents in an embedded DefraDB database.
         </p>
         <div className="row">
           {ENTRIES.map((entry) => (
