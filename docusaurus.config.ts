@@ -43,8 +43,8 @@ const config: Config = {
     v4: true, // Improve compatibility with the upcoming Docusaurus v4
   },
 
-  url: 'https://docs.gents.xyz',
-  baseUrl: '/',
+  url: process.env.DOCS_SITE_URL ?? 'https://gents-ai.github.io',
+  baseUrl: process.env.DOCS_BASE_URL ?? '/docs.gents.xyz/',
   trailingSlash: false,
 
   organizationName: 'gents-ai',
